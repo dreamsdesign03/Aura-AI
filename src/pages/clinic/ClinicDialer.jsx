@@ -1354,6 +1354,58 @@ export default function ClinicDialer() {
                   <Delete size={17} />
                 </button>
               </div>
+
+              {/* Speaker & Mute Controls */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                  maxWidth: 320,
+                  margin: '10px auto 0',
+                }}
+              >
+                <button
+                  type="button"
+                  className="co-btn co-btn-sm"
+                  onClick={toggleSpeaker}
+                  style={{
+                    flex: 1,
+                    height: 38,
+                    borderRadius: 10,
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    background: isSpeakerOn ? '#DCFCE7' : '#fff',
+                    borderColor: isSpeakerOn ? '#86EFAC' : '#F3D9E5',
+                    color: isSpeakerOn ? '#15803D' : '#334155',
+                  }}
+                >
+                  {isSpeakerOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                  {isSpeakerOn ? 'Speaker On' : 'Speaker'}
+                </button>
+                {isBusy && (
+                  <button
+                    type="button"
+                    className="co-btn co-btn-sm"
+                    onClick={toggleMute}
+                    disabled={callPhase !== 'connected'}
+                    style={{
+                      flex: 1,
+                      height: 38,
+                      borderRadius: 10,
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      background: isMuted ? '#FEE2E2' : '#fff',
+                      borderColor: isMuted ? '#FECACA' : '#F3D9E5',
+                      color: isMuted ? '#B91C1C' : '#334155',
+                    }}
+                  >
+                    {isMuted ? <MicOff size={14} /> : <Mic size={14} />}
+                    {isMuted ? 'Muted' : 'Mute'}
+                  </button>
+                )}
+              </div>
             </Card>
 
             {/* Right: Phone Line Status & Recent Calls */}
