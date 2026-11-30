@@ -4546,10 +4546,15 @@ CRITICAL RULES:
         console.log(`[fetchGeminiLeads] Calling Gemini API model "${model}"...`);
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
           method: 'POST',
+          signal: AbortSignal.timeout(22000),
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json' }
+            generationConfig: {
+              responseMimeType: 'application/json',
+              maxOutputTokens: 4096,
+              ...(model.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+            }
           })
         });
 
@@ -5333,7 +5338,7 @@ app.post('/api/leads/fetch-poll', async (req, res) => {
         try {
           const geminiKey = process.env.GEMINI_API_KEY;
           console.log(`[fetch-poll] Running Gemini AI Lead Discovery for ICP "${icp.name}"`);
-          const geminiLeads = await fetchGeminiLeads(icp, count, geminiKey);
+          const geminiLeads = await fetchGeminiLeads(icp, Math.min(Number(count) || 10, 20), geminiKey);
           console.log(`[fetch-poll] Gemini AI returned ${geminiLeads.length} leads`);
 
           // Dedup & insert Gemini leads into DB
