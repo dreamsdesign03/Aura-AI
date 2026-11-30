@@ -5296,7 +5296,7 @@ Produce a valid JSON object with:
 
 Return ONLY valid JSON.`;
 
-    const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash'];
     let geminiData = null;
     let lastErr = '';
     for (const model of candidateModels) {
