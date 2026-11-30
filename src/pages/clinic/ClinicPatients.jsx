@@ -10,7 +10,6 @@ import { clinicApi, fullName, money, dateLabel, timeLabel, datetimeLabel } from 
 import { getContactDisplayName } from '@/lib/contactName';
 import { isPlaceholderEmail } from '@/lib/emails';
 import { PageHead, Card, CardHead, Avatar, StatusChip, EmptyState, Spinner, Drawer, Tabs, Kpi, Modal } from '@/clinic/ui';
-import PatientJourneySection from './PatientJourneySection';
 import { useBranch } from '@/contexts/BranchContext';
 
 export const PATIENT_CARE_STAGES = [
@@ -690,47 +689,6 @@ export default function ClinicPatients() {
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [selectedStage, setSelectedStage] = useState(null);
 
-  // View toggle: 'journey' or 'list'
-  const [viewMode, setViewMode] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const v = new URLSearchParams(window.location.search).get('view');
-      if (v === 'list') return 'list';
-      if (v === 'journey') return 'journey';
-    }
-    return 'journey';
-  });
-
-  const handleViewChange = (mode, stage = undefined) => {
-    setViewMode(mode);
-    if (stage !== undefined) setSelectedStage(stage);
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set('view', mode);
-      if (stage?.n) {
-        url.searchParams.set('stage', stage.n);
-      } else if (stage === null) {
-        url.searchParams.delete('stage');
-      }
-      window.history.replaceState({}, '', url.pathname + url.search);
-    } catch {}
-  };
-
-  const handleSelectStage = (stage) => {
-    // When clicking a stage from the journey, switch to list view filtered to that stage
-    handleViewChange('list', stage);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  useEffect(() => {
-    const onPop = () => {
-      const p = new URLSearchParams(window.location.search);
-      const v = p.get('view');
-      if (v === 'list' || v === 'journey') setViewMode(v);
-    };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
-
   const [patientForm, setPatientForm] = useState({
     firstName: '',
     lastName: '',
@@ -828,12 +786,12 @@ export default function ClinicPatients() {
 
   return (
     <div className="clinic-os" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* ── TOP HEADER WITH VIEW SWITCHER TABS ──────────────────── */}
+      {/* ── TOP HEADER ───────────────────────────────────────────── */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <h1 style={{ margin: 0, font: '600 24px/1.2 Poppins, Inter, sans-serif', color: '#172326' }}>
-              {viewMode === 'journey' ? 'Patient Journey' : selectedStage ? `Stage ${selectedStage.n} Patients` : 'Patients Directory'}
+              {selectedStage ? `Stage ${selectedStage.n} Patients` : 'Patients Directory'}
             </h1>
             <span
               style={{
@@ -846,63 +804,30 @@ export default function ClinicPatients() {
                 borderRadius: 999,
               }}
             >
-              {viewMode === 'journey' ? '10 Stages Live' : `${totals.count} Registered Patients`}
+              {totals.count} Registered Patients
             </span>
           </div>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#5F6B6D' }}>
-            {viewMode === 'journey'
-              ? 'Live clinical lifecycle based on actual patient appointments, bookings and consultations.'
-              : 'Individual medical & cosmetic consultation records, package sessions, and clinical history.'}
+            Individual medical &amp; cosmetic consultation records, package sessions, and clinical history.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {/* Toggle Switcher: Patient Journey / Patients List */}
-          <div className="co-pill-tabs">
-            <button
-              type="button"
-              onClick={() => handleViewChange('journey')}
-              className={`co-pill-tab ${viewMode === 'journey' ? 'active' : ''}`}
-            >
-              <Compass size={13} /> Patient Journey
-            </button>
-            <button
-              type="button"
-              onClick={() => handleViewChange('list')}
-              className={`co-pill-tab ${viewMode === 'list' ? 'active' : ''}`}
-            >
-              <Users size={13} /> Patients List <span className="co-pill-badge">{totals.count}</span>
-            </button>
-          </div>
-
-          {viewMode === 'list' && (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button type="button" className="co-btn co-btn-sm" onClick={() => refetch()} disabled={isFetching}>
-                <RefreshCw size={13} className={isFetching ? 'animate-spin' : ''} /> Refresh
-              </button>
-              <button
-                type="button"
-                className="co-btn co-btn-primary co-btn-sm"
-                onClick={() => setAddPatientOpen(true)}
-              >
-                <Plus size={14} /> Add patient
-              </button>
-            </div>
-          )}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button type="button" className="co-btn co-btn-sm" onClick={() => refetch()} disabled={isFetching}>
+            <RefreshCw size={13} className={isFetching ? 'animate-spin' : ''} /> Refresh
+          </button>
+          <button
+            type="button"
+            className="co-btn co-btn-primary co-btn-sm"
+            onClick={() => setAddPatientOpen(true)}
+          >
+            <Plus size={14} /> Add patient
+          </button>
         </div>
       </div>
 
-      {/* ── VIEW 1: PATIENT JOURNEY (10 STAGES) ──────────────────── */}
-      {viewMode === 'journey' ? (
-        <PatientJourneySection
-          selectedStage={selectedStage?.n}
-          onSelectStage={handleSelectStage}
-          onViewPatientList={() => handleViewChange('list', null)}
-          totalPatients={totals.count}
-        />
-      ) : (
-        /* ── VIEW 2: PATIENTS DIRECTORY TABLE ─────────────────────── */
-        <div id="patients-directory-table" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* ── PATIENTS DIRECTORY TABLE ─────────────────────────────── */}
+      <div id="patients-directory-table" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Stage Filter Banner (shows when a stage is clicked) */}
           {selectedStage && (
             <div className="aura-stage-banner">
@@ -937,13 +862,6 @@ export default function ClinicPatients() {
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="co-btn co-btn-sm"
-                  onClick={() => handleViewChange('journey')}
-                >
-                  <Compass size={13} /> Back to Patient Journey
-                </button>
                 <button
                   type="button"
                   className="co-btn co-btn-sm"
@@ -1100,7 +1018,6 @@ export default function ClinicPatients() {
           )}
         </Card>
       </div>
-    )}
 
       {openId ? (
         <PatientDrawer
