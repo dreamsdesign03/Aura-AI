@@ -143,6 +143,7 @@ export default function ClinicDialer() {
   const [callPhase, setCallPhase] = useState('idle');
   const [callSeconds, setCallSeconds] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
+  const [isSpeakerOn, setIsSpeakerOn] = useState(false);
   const [activeCallId, setActiveCallId] = useState(null);
   const [lastCallResult, setLastCallResult] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
@@ -275,6 +276,50 @@ export default function ClinicDialer() {
 
   // Leads directory search
   const [search, setSearch] = useState('');
+
+  const toggleMute = () => {
+    const next = !isMuted;
+    setIsMuted(next);
+    try {
+      if (next) plivoBrowserRef.current?.client?.mute?.();
+      else plivoBrowserRef.current?.client?.unmute?.();
+    } catch { /* ignore */ }
+  };
+
+  const applySpeakerOutput = async (speakerOn) => {
+    try {
+      const audioEls = Array.from(document.querySelectorAll('audio'));
+      let targetSinkId = 'default';
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const outputs = devices.filter((d) => d.kind === 'audiooutput');
+        if (speakerOn) {
+          const spk = outputs.find((d) => /speaker|loud|built-in|realtek|stereo/i.test(d.label)) || outputs[0];
+          if (spk?.deviceId) targetSinkId = spk.deviceId;
+        } else {
+          const ear = outputs.find((d) => /earpiece|headset|headphone|communications|default/i.test(d.label));
+          if (ear?.deviceId) targetSinkId = ear.deviceId;
+        }
+      }
+      for (const el of audioEls) {
+        el.muted = false;
+        el.volume = 1.0;
+        if (typeof el.setSinkId === 'function' && targetSinkId) {
+          await el.setSinkId(targetSinkId).catch(() => {});
+        }
+      }
+      const plivoAudio = plivoBrowserRef.current?.client?.audio;
+      if (plivoAudio?.speakerDevices?.set && targetSinkId) {
+        plivoAudio.speakerDevices.set(targetSinkId);
+      }
+    } catch { /* ignore */ }
+  };
+
+  const toggleSpeaker = () => {
+    const next = !isSpeakerOn;
+    setIsSpeakerOn(next);
+    applySpeakerOutput(next);
+  };
 
   // Long-press backspace
   const pressTimer = useRef(null);
@@ -746,27 +791,74 @@ export default function ClinicDialer() {
           </div>
         )}
 
-        {/* Centered Call Button */}
-        <div className="flex items-center justify-center pt-1 shrink-0">
+        {/* Centered Call & Speaker Controls */}
+        <div className="flex items-center justify-center gap-2.5 pt-1 shrink-0">
           {isBusy ? (
-            <button
-              type="button"
-              onClick={handleHangup}
-              className="px-10 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[14px] font-semibold flex items-center justify-center gap-2 shadow-sm transition"
-            >
-              <PhoneOff className="w-4 h-4" />
-              <span>End</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={toggleMute}
+                disabled={callPhase !== 'connected'}
+                title={isMuted ? 'Unmute' : 'Mute'}
+                className="px-3.5 py-2.5 rounded-xl border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-45"
+                style={
+                  isMuted
+                    ? { background: '#FEE2E2', borderColor: '#FECACA', color: '#B91C1C' }
+                    : { background: '#FBF6F8', borderColor: '#F3D9E5', color: '#334155' }
+                }
+              >
+                {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                <span>{isMuted ? 'Muted' : 'Mute'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleHangup}
+                className="px-7 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[14px] font-semibold flex items-center justify-center gap-2 shadow-sm transition"
+              >
+                <PhoneOff className="w-4 h-4" />
+                <span>End</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleSpeaker}
+                title={isSpeakerOn ? 'Speaker On' : 'Speaker Off'}
+                className="px-3.5 py-2.5 rounded-xl border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition"
+                style={
+                  isSpeakerOn
+                    ? { background: '#EBF7F1', borderColor: '#86EFAC', color: '#146C43' }
+                    : { background: '#FBF6F8', borderColor: '#F3D9E5', color: '#334155' }
+                }
+              >
+                {isSpeakerOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                <span>Speaker</span>
+              </button>
+            </>
           ) : (
-            <button
-              type="button"
-              onClick={() => handleStartCall()}
-              disabled={callMutation.isPending}
-              className="px-10 py-2.5 rounded-xl bg-[#A4285E] hover:bg-[#8E2050] disabled:opacity-50 text-white text-[14px] font-semibold flex items-center justify-center gap-2 shadow-sm transition"
-            >
-              <Phone className="w-4 h-4" />
-              <span>{callMutation.isPending ? 'Calling...' : 'Call'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => handleStartCall()}
+                disabled={callMutation.isPending}
+                className="px-9 py-2.5 rounded-xl bg-[#A4285E] hover:bg-[#8E2050] disabled:opacity-50 text-white text-[14px] font-semibold flex items-center justify-center gap-2 shadow-sm transition"
+              >
+                <Phone className="w-4 h-4" />
+                <span>{callMutation.isPending ? 'Calling...' : 'Call'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleSpeaker}
+                title={isSpeakerOn ? 'Speaker On' : 'Speaker Off'}
+                className="px-3.5 py-2.5 rounded-xl border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition"
+                style={
+                  isSpeakerOn
+                    ? { background: '#EBF7F1', borderColor: '#86EFAC', color: '#146C43' }
+                    : { background: '#FBF6F8', borderColor: '#F3D9E5', color: '#334155' }
+                }
+              >
+                {isSpeakerOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                <span>Speaker</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -897,19 +989,26 @@ export default function ClinicDialer() {
                   <button
                     type="button"
                     className="co-btn co-btn-sm"
-                    onClick={() => {
-                      const next = !isMuted;
-                      setIsMuted(next);
-                      try {
-                        if (next) plivoBrowserRef.current?.client?.mute?.();
-                        else plivoBrowserRef.current?.client?.unmute?.();
-                      } catch { /* ignore */ }
-                    }}
+                    onClick={toggleMute}
                     disabled={callPhase !== 'connected'}
                     style={{ background: isMuted ? '#FEE2E2' : '#fff', color: isMuted ? '#B91C1C' : 'inherit' }}
                   >
                     {isMuted ? <MicOff size={14} /> : <Mic size={14} />}
                     {isMuted ? 'Muted' : 'Mute'}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="co-btn co-btn-sm"
+                    onClick={toggleSpeaker}
+                    style={{
+                      background: isSpeakerOn ? '#DCFCE7' : '#fff',
+                      borderColor: isSpeakerOn ? '#86EFAC' : undefined,
+                      color: isSpeakerOn ? '#15803D' : 'inherit',
+                    }}
+                  >
+                    {isSpeakerOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                    {isSpeakerOn ? 'Speaker On' : 'Speaker'}
                   </button>
 
                   <button
