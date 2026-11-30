@@ -1079,7 +1079,7 @@ router.post('/appointments/sync', requireUser, async (req, res) => {
       const meetingLink = b.meetingUrl || (typeof b.location === 'string' && b.location.startsWith('http') ? b.location : '');
       const eventTitle = isSkinnonest ? 'Skinnonest Makeup Appointment' : (b.title || 'Aura Consultation');
       const existing = await db.query('SELECT id, is_deleted FROM calendly_events WHERE calendly_uri = $1', [bookingUri]);
-      if (existing.rows[0]?.is_deleted && rawStatus !== 'accepted' && rawStatus !== 'confirmed') continue;
+      if (existing.rows[0]?.is_deleted) continue;
       const questionsObj = {
         "Phone / WhatsApp": phone,
         "phone": phone,
