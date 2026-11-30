@@ -480,6 +480,7 @@ async function launchSarvamCampaign(camp) {
 
   // Settings chosen in the New Campaign form (older campaigns fall back to legacy defaults).
   const settings = camp.sarvam_settings ? normalizeSarvamSettings(camp.sarvam_settings) : legacySarvamSettings(camp);
+  const isMisha = settings.agentType === 'misha';
   const { startIso, endIso } = resolveSarvamWindow(settings);
   const sc = await createSarvamCampaign({
     name: `AuraAI-${camp.id}-${camp.name || 'bulk'}`,
@@ -488,14 +489,14 @@ async function launchSarvamCampaign(camp) {
     startIso,
     endIso,
     webhookUrl: process.env.SARVAM_WEBHOOK_URL,
-    metadata: { kind: 'bulk', campaign_id: camp.id }
+    metadata: { kind: 'bulk', campaign_id: camp.id, agent_type: settings.agentType }
   });
   const sarvamId = sc.campaign_id;
 
   try {
     const users = pending.rows.map(c => {
-      const vars = buildAgentVars({ name: c.name, phone: c.phone10 || c.phone_e164, email: c.email });
-      const greeting = buildOutboundGreeting(vars.userName);
+      const vars = buildAgentVars({ name: c.name, phone: c.phone10 || c.phone_e164, email: c.email, agentType: isMisha ? 'misha' : 'ria' });
+      const greeting = buildOutboundGreeting(vars.userName, isMisha);
       const user = { user_phone_number: c.phone_e164, user_identifier: String(c.id), app_variables: vars };
       if (greeting) user.app_overrides = { initial_bot_message: greeting };
       return user;
@@ -1267,13 +1268,16 @@ router.post('/tick', async (req, res) => {
           throw new Error('SARVAM_API_KEY is not configured for the call agent');
         }
 
-        console.log(`[Bulk Call] 🚀 Dispatching call for contact ${contact.id} (${contact.phone_e164}), attempt #${metadata.attempt_no}`);
+        const campAgentType = campaign.sarvam_settings?.agentType === 'misha' ? 'misha' : 'ria';
+        console.log(`[Bulk Call] 🚀 Dispatching call for contact ${contact.id} (${contact.phone_e164}) via ${campAgentType}, attempt #${metadata.attempt_no}`);
         const apiRes = await dispatchSarvamCall({
           phoneE164: contact.phone_e164,
+          agentType: campAgentType,
           vars: buildAgentVars({
             name: contact.name,
             phone: contact.phone10 || contact.phone_e164,
-            email: contact.email
+            email: contact.email,
+            agentType: campAgentType
           }),
           metadata
         });

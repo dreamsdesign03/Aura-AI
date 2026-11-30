@@ -28,6 +28,7 @@ const DAYS = [["Monday", "M"], ["Tuesday", "T"], ["Wednesday", "W"], ["Thursday"
 
 // Defaults match the Sarvam "Schedule campaign" wizard.
 const DEFAULT_SV = {
+  agentType: "ria",
   startMode: "now", startAt: "",
   endMode: "today", endAt: "",
   aps: 0.5,
@@ -46,6 +47,7 @@ function toSarvamSettings(sv) {
     ? String(sv.customIntervals).split(/[ ,]+/).map(Number).filter(n => Number.isFinite(n) && n >= 1)
     : [];
   return {
+    agentType: sv.agentType === "misha" ? "misha" : "ria",
     start: { mode: sv.startMode, at: sv.startAt },
     end: { mode: sv.endMode, at: sv.endAt },
     attemptsPerSecond: Number(sv.aps),
@@ -641,6 +643,34 @@ export default function BulkCallModal({ isOpen, onClose, selectedLeads = [], onC
                 </div>
               )}
               
+              {/* AI Calling Agent Selection */}
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">AI Calling Agent</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {[
+                    { id: "ria", name: "Ria (AI)", desc: "Patient Consultation & Clinic Appointments" },
+                    { id: "misha", name: "Misha (AI)", desc: "Skinnonest Makeup Artist Partnership" },
+                  ].map((ag) => {
+                    const active = (sv.agentType || "ria") === ag.id;
+                    return (
+                      <button
+                        key={ag.id}
+                        type="button"
+                        onClick={() => setSvField({ agentType: ag.id })}
+                        className={`text-left p-3 rounded-xl border transition ${
+                          active
+                            ? "border-pink-500 bg-pink-50/70 ring-1 ring-pink-400"
+                            : "border-gray-200 bg-white hover:bg-gray-50"
+                        }`}
+                      >
+                        <div className={`text-sm font-bold ${active ? "text-pink-700" : "text-gray-800"}`}>{ag.name}</div>
+                        <div className="text-[11px] text-gray-500 mt-0.5">{ag.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Branch Selection */}
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">Clinic Branch</label>

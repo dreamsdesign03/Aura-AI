@@ -403,7 +403,7 @@ function BulkCallDetail({ id, onBack }) {
               <p className="text-sm text-gray-600 mb-6">
                 {campaign.sarvam_settings ? (
                   <>
-                    {pending} contacts will be called by Ria (AI) at {campaign.sarvam_settings.attemptsPerSecond} call(s)/sec.<br /><br />
+                    {pending} contacts will be called by {campaign.sarvam_settings?.agentType === 'misha' ? 'Misha (AI)' : 'Ria (AI)'} at {campaign.sarvam_settings.attemptsPerSecond} call(s)/sec.<br /><br />
                     Calling hours: {campaign.sarvam_settings.startTime} - {campaign.sarvam_settings.endTime} IST.<br />
                     {campaign.sarvam_settings.retry?.enabled ? `Retries: ${campaign.sarvam_settings.retry.maxRetries}` : 'No retries'}
                   </>

@@ -422,6 +422,7 @@ function normalizeSarvamSettings(input) {
   const sd = on.short_duration && typeof on.short_duration === 'object' ? on.short_duration : {};
 
   return {
+    agentType: String(raw?.agentType || '').toLowerCase() === 'misha' ? 'misha' : 'ria',
     start: { mode: startMode, at: startAt },
     end: { mode: endMode, at: endAt },
     attemptsPerSecond: aps,
@@ -497,8 +498,13 @@ function buildRetryConfig(r) {
 function buildSarvamCampaignBody({ name, description, settings, startIso, endIso, webhookUrl, metadata }) {
   const bulkConnectionId = process.env.SARVAM_PLIVO_CONNECTION_ID || 'Plivo-Krish-2edc0fee-cca4';
   const bulkAgentNumber = process.env.SARVAM_PLIVO_AGENT_NUMBER || '+918065587555';
-  const bulkAppId = process.env.SARVAM_RIA_APP_ID || 'Aura-Outbou-824024af-4678';
-  const bulkAppVersion = Number(process.env.SARVAM_RIA_APP_VERSION || 34);
+  const isMisha = settings?.agentType === 'misha';
+  const bulkAppId = isMisha
+    ? MISHA_APP_ID
+    : (process.env.SARVAM_RIA_APP_ID || 'Aura-Outbou-824024af-4678');
+  const bulkAppVersion = isMisha
+    ? Number(process.env.SARVAM_MISHA_APP_VERSION || 14)
+    : Number(process.env.SARVAM_RIA_APP_VERSION || 34);
   return {
     name: String(name || 'AuraAI campaign').slice(0, 100),
     description: description ? String(description).slice(0, 150) : null,
