@@ -126,8 +126,8 @@ export default function Login({ onSuccess }) {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 6, color: "#374151" }}>Username</label>
-                <input type="text" value={username} onChange={e => setUsername(e.target.value)} required autoComplete="username" placeholder="your username" className={inputBase} style={{ border: "1.5px solid #FBE9F1" }} onFocus={e => { e.currentTarget.style.borderColor = PINK; e.currentTarget.style.boxShadow = `0 0 0 3px rgba(203,50,115,0.08)`; }} onBlur={e => { e.currentTarget.style.borderColor = "#FBE9F1"; e.currentTarget.style.boxShadow = "none"; }}/>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 6, color: "#374151" }}>Email or Username</label>
+                <input type="text" value={username} onChange={e => setUsername(e.target.value)} required autoComplete="username" placeholder="your email or username" className={inputBase} style={{ border: "1.5px solid #FBE9F1" }} onFocus={e => { e.currentTarget.style.borderColor = PINK; e.currentTarget.style.boxShadow = `0 0 0 3px rgba(203,50,115,0.08)`; }} onBlur={e => { e.currentTarget.style.borderColor = "#FBE9F1"; e.currentTarget.style.boxShadow = "none"; }}/>
               </div>
 
               <div>
