@@ -5296,27 +5296,37 @@ Produce a valid JSON object with:
 
 Return ONLY valid JSON.`;
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-    const geminiRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: prompt },
-            { inlineData: { mimeType: 'audio/mp3', data: base64Audio } }
-          ]
-        }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
-      })
-    });
-
-    if (!geminiRes.ok) {
+    const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    let geminiData = null;
+    let lastErr = '';
+    for (const model of candidateModels) {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+      const geminiRes = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inlineData: { mimeType: 'audio/mp3', data: base64Audio } }
+            ]
+          }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+        })
+      });
+      if (geminiRes.ok) {
+        geminiData = await geminiRes.json();
+        break;
+      }
       const errText = await geminiRes.text();
-      throw new Error(`Gemini API error: ${geminiRes.status} ${errText}`);
+      lastErr = `Gemini API error (${model}): ${geminiRes.status} ${errText}`;
+      if (geminiRes.status !== 429 && geminiRes.status !== 503 && geminiRes.status !== 404) {
+        throw new Error(lastErr);
+      }
     }
-
-    const geminiData = await geminiRes.json();
+    if (!geminiData) {
+      throw new Error(lastErr || 'Gemini API error: all models unavailable');
+    }
     const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     const parsed = JSON.parse(rawText);
 
@@ -5687,7 +5697,7 @@ router.get('/call-review/:id', requireUser, async (req, res) => {
     }
 
     // Auto-transcribe Plivo calls if recording exists but transcript is missing
-    if (canViewTranscript && call.provider === 'plivo' && rawRecordingUrl && (!call.transcript || call.transcript.length === 0) && ((call.transcription_status || 'pending') === 'pending' || (call.transcription_status === 'processing' && call.updated_at && new Date(call.updated_at).getTime() < Date.now() - 180000))) {
+    if (canViewTranscript && call.provider === 'plivo' && rawRecordingUrl && (!call.transcript || call.transcript.length === 0) && ((call.transcription_status || 'pending') === 'pending' || call.transcription_status === 'failed' || (call.transcription_status === 'processing' && call.updated_at && new Date(call.updated_at).getTime() < Date.now() - 180000))) {
       try {
         const trResult = await transcribePlivoRecording(call.id, rawRecordingUrl);
         if (trResult && trResult.transcript) {
