@@ -1011,7 +1011,7 @@ router.post('/appointments/sync', requireUser, async (req, res) => {
   try {
     const userId = req.user.id;
     const apiKey = process.env.CAL_API_KEY || process.env.CALCOM_API_KEY || 'cal_live_92ae6d6107040c70be9b0930559ffa17';
-    const calRes = await fetch('https://api.cal.com/v2/bookings', {
+    const calRes = await fetch('https://api.cal.com/v2/bookings?take=100', {
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'cal-api-version': '2024-08-13'

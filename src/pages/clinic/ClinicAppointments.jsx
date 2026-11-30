@@ -758,6 +758,9 @@ export default function ClinicAppointments() {
       url.searchParams.set('view', mode);
     }
     window.history.replaceState({}, '', url.toString());
+    if (mode === 'list' || mode === 'calendar') {
+      clinicApi.syncAppointments().then(() => qc.invalidateQueries({ queryKey: ['clinic'] })).catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -824,7 +827,8 @@ export default function ClinicAppointments() {
     setSyncFeedback('');
     try {
       const res = await clinicApi.syncAppointments();
-      invalidate();
+      await qc.invalidateQueries({ queryKey: ['clinic'] });
+      await appts.refetch();
       setSyncFeedback(`Synced ${res.total || 0} live bookings from online booking!`);
       setTimeout(() => setSyncFeedback(''), 4000);
     } catch (err) {
