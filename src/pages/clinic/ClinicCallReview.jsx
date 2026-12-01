@@ -389,25 +389,30 @@ export default function ClinicCallReview({ id }) {
   if (!activeId) {
     const rawCalls = listQuery.data?.calls || [];
     const serverStats = listQuery.data?.stats || {};
+    const isAgentCall = (c) => {
+      const p = (c?.provider || '').toLowerCase();
+      if (p === 'sarvam' || p === 'elevenlabs') return true;
+      const agent = (c?.agent_name || '').trim();
+      return /\bAI\)/i.test(agent) || /^(ria|misha|ketki)\b/i.test(agent);
+    };
     const stats = {
       total: serverStats.total ?? rawCalls.length,
       inbound: serverStats.inbound ?? rawCalls.filter(c => (c.direction || 'outbound').toLowerCase() === 'inbound').length,
       outbound: serverStats.outbound ?? rawCalls.filter(c => (c.direction || 'outbound').toLowerCase() === 'outbound').length,
-      plivo: serverStats.plivo ?? rawCalls.filter(c => (c.provider || 'plivo').toLowerCase() === 'plivo').length,
-      sarvam: serverStats.sarvam ?? rawCalls.filter(c => (c.provider || '').toLowerCase() === 'sarvam').length,
+      dialer: rawCalls.filter(c => !isAgentCall(c)).length,
+      agent: rawCalls.filter(isAgentCall).length,
       recordings: serverStats.recordings ?? rawCalls.filter(c => !!c.recording_url).length,
       booked: serverStats.booked ?? rawCalls.filter(isBookedCall).length,
       total_duration: serverStats.total_duration ?? rawCalls.reduce((s, c) => s + (c.duration_secs || 0), 0),
     };
 
     const filteredCalls = rawCalls.filter(c => {
-      const p = (c.provider || 'plivo').toLowerCase();
       const d = (c.direction || 'outbound').toLowerCase();
 
       if (activeFilter === 'inbound' && d !== 'inbound') return false;
       if (activeFilter === 'outbound' && d !== 'outbound') return false;
-      if (activeFilter === 'plivo' && p !== 'plivo') return false;
-      if (activeFilter === 'sarvam' && p !== 'sarvam') return false;
+      if (activeFilter === 'dialer' && isAgentCall(c)) return false;
+      if (activeFilter === 'agent' && !isAgentCall(c)) return false;
       if (activeFilter === 'recording' && !c.recording_url) return false;
       if (activeFilter === 'booked' && !isBookedCall(c)) return false;
 
@@ -499,14 +504,14 @@ export default function ClinicCallReview({ id }) {
             <div className="co-kpi-foot">Dispatched</div>
           </Card>
           <Card>
-            <div className="co-kpi-label"><PhoneCall size={13} style={{ color: '#0284C7' }} /> Plivo Transactions</div>
-            <div className="co-kpi-value">{stats.plivo}</div>
-            <div className="co-kpi-foot">Voice carrier calls</div>
+            <div className="co-kpi-label"><PhoneCall size={13} style={{ color: '#0284C7' }} /> Dialer Calls</div>
+            <div className="co-kpi-value">{stats.dialer}</div>
+            <div className="co-kpi-foot">Human dialer calls</div>
           </Card>
           <Card>
-            <div className="co-kpi-label"><Sparkles size={13} style={{ color: '#6366F1' }} /> Sarvam AI</div>
-            <div className="co-kpi-value">{stats.sarvam}</div>
-            <div className="co-kpi-foot">AI Agent Samvaad</div>
+            <div className="co-kpi-label"><Sparkles size={13} style={{ color: '#6366F1' }} /> Agent Calls</div>
+            <div className="co-kpi-value">{stats.agent}</div>
+            <div className="co-kpi-foot">AI voice agent calls</div>
           </Card>
           <Card>
             <div className="co-kpi-label"><Clock size={13} style={{ color: '#A4285E' }} /> Total Talk Time</div>
@@ -535,8 +540,8 @@ export default function ClinicCallReview({ id }) {
                 { id: 'all', label: 'All Transactions', count: stats.total },
                 { id: 'inbound', label: 'Inbound', count: stats.inbound },
                 { id: 'outbound', label: 'Outbound', count: stats.outbound },
-                { id: 'plivo', label: 'Plivo Calls', count: stats.plivo },
-                { id: 'sarvam', label: 'Sarvam AI', count: stats.sarvam },
+                { id: 'dialer', label: 'Dialer Call', count: stats.dialer },
+                { id: 'agent', label: 'Agent Call', count: stats.agent },
                 { id: 'booked', label: 'Booked', count: stats.booked },
                 { id: 'recording', label: 'Recordings', count: stats.recordings },
               ].map(f => {
