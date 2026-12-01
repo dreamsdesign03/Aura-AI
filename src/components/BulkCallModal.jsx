@@ -33,7 +33,7 @@ const DEFAULT_SV = {
   endMode: "today", endAt: "",
   aps: 0.5,
   days: DAYS.map(d => d[0]),
-  startTime: "09:00", endTime: "18:00",
+  startTime: "10:00", endTime: "19:00",
   retryEnabled: true, maxRetries: 3, intervalMin: 30,
   customOn: false, customIntervals: "",
   busy: true, noAnswer: true, failed: true,

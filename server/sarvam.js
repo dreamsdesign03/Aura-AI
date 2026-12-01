@@ -395,8 +395,8 @@ function normalizeSarvamSettings(input) {
   if (!HHMM.test(startTime) || !HHMM.test(endTime)) throw badInput('Calling time must be HH:MM');
   if (endTime <= startTime) throw badInput('Calls-allowed end time must be after the start time');
   // Clamp to env-defined calling window (default 10:00–19:00)
-  const _callStart = process.env.CALL_START || process.env.SARVAM_CALL_START || '10:00';
-  const _callEnd   = process.env.CALL_END   || process.env.SARVAM_CALL_END   || '19:00';
+  const _callStart = process.env.CALL_START || process.env.SARVAM_CALL_START || '09:00';
+  const _callEnd   = process.env.CALL_END   || process.env.SARVAM_CALL_END   || '21:00';
   if (HHMM.test(_callStart) && startTime < _callStart) throw badInput(`Calling start cannot be before ${_callStart}`);
   if (HHMM.test(_callEnd)   && endTime   > _callEnd)   throw badInput(`Calling end cannot be after ${_callEnd}`);
 
