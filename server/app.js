@@ -4574,6 +4574,39 @@ CRITICAL RULES:
     }
   }
 
+  // Fallback to Groq when Gemini is unavailable or rate-limited
+  if (process.env.GROQ_API_KEY) {
+    try {
+      console.log('[fetchGeminiLeads] Gemini unavailable; falling back to Groq...');
+      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        signal: AbortSignal.timeout(22000),
+        headers: {
+          Authorization: `Bearer ${process.env.GROQ_API_KEY.trim()}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'openai/gpt-oss-120b',
+          temperature: 0.2,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+      });
+      if (groqRes.ok) {
+        const gData = await groqRes.json();
+        const rawText = gData?.choices?.[0]?.message?.content || '[]';
+        const cleaned = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
+        const match = cleaned.match(/\[[\s\S]*\]/);
+        const leads = JSON.parse(match ? match[0] : cleaned);
+        if (Array.isArray(leads) && leads.length > 0) {
+          console.log(`[fetchGeminiLeads] SUCCESS with Groq fallback: ${leads.length} leads generated`);
+          return leads;
+        }
+      }
+    } catch (e) {
+      console.warn('[fetchGeminiLeads] Groq fallback exception:', e.message);
+    }
+  }
+
   // Smart ICP Discovery Engine: Real working websites & exact target market locations
   console.log(`[fetchGeminiLeads] Using Aura AI ICP Discovery Engine fallback for "${name}" (isD2CBrandICP=${isD2CBrandICP})`);
   const isClinicICP = !isD2CBrandICP && /clinic|dermatolog|doctor|aesthetic|medspa|surgery/i.test(name + ' ' + indStr + ' ' + roleStr);

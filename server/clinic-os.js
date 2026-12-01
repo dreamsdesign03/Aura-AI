@@ -5299,36 +5299,105 @@ Return ONLY valid JSON.`;
     const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash'];
     let geminiData = null;
     let lastErr = '';
-    for (const model of candidateModels) {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
-      const geminiRes = await fetch(geminiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: prompt },
-              { inlineData: { mimeType: 'audio/mp3', data: base64Audio } }
-            ]
-          }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
-        })
-      });
-      if (geminiRes.ok) {
-        geminiData = await geminiRes.json();
-        break;
-      }
-      const errText = await geminiRes.text();
-      lastErr = `Gemini API error (${model}): ${geminiRes.status} ${errText}`;
-      if (geminiRes.status !== 429 && geminiRes.status !== 503 && geminiRes.status !== 404) {
-        throw new Error(lastErr);
+    if (process.env.GEMINI_API_KEY) {
+      for (const model of candidateModels) {
+        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+        const geminiRes = await fetch(geminiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType: 'audio/mp3', data: base64Audio } }
+              ]
+            }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+          })
+        });
+        if (geminiRes.ok) {
+          geminiData = await geminiRes.json();
+          break;
+        }
+        const errText = await geminiRes.text();
+        lastErr = `Gemini API error (${model}): ${geminiRes.status} ${errText}`;
+        if (geminiRes.status !== 429 && geminiRes.status !== 503 && geminiRes.status !== 404 && geminiRes.status !== 403) {
+          break;
+        }
       }
     }
-    if (!geminiData) {
+
+    let parsed = null;
+    if (geminiData) {
+      const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      parsed = JSON.parse(rawText);
+    } else if (process.env.GROQ_API_KEY) {
+      // Fallback to Groq Whisper + Groq Chat when Gemini is unavailable/rate-limited
+      const groqKey = process.env.GROQ_API_KEY.trim();
+      const form = new FormData();
+      form.append('file', new Blob([arrayBuf], { type: 'audio/mpeg' }), `call-${callId}.mp3`);
+      form.append('model', 'whisper-large-v3-turbo');
+      form.append('response_format', 'verbose_json');
+      const wRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${groqKey}` },
+        body: form,
+      });
+      if (!wRes.ok) {
+        const wErr = await wRes.text();
+        throw new Error(`${lastErr || 'Gemini unavailable'} | Groq Whisper error: ${wRes.status} ${wErr}`);
+      }
+      const wData = await wRes.json();
+      const segments = Array.isArray(wData.segments) && wData.segments.length > 0
+        ? wData.segments
+        : (wData.text ? [{ start: 0, text: wData.text }] : []);
+      if (segments.length === 0) {
+        throw new Error('The transcription service returned no conversation turns');
+      }
+      const fmtTime = (sec) => {
+        const s = Math.max(0, Math.floor(Number(sec) || 0));
+        return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      };
+      const segLines = segments.map((s) => `[${fmtTime(s.start)}] ${String(s.text || '').trim()}`).filter((l) => l.length > 8);
+      try {
+        const chatRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'openai/gpt-oss-120b',
+            response_format: { type: 'json_object' },
+            temperature: 0.2,
+            messages: [
+              {
+                role: 'system',
+                content: `Format this phone call transcript between Aura Clinic ("${auraSpeakerLabel}", speaker_role "agent") and external contact ("${contactSpeakerLabel}", speaker_role "customer"). Return valid JSON with: {"transcript":[{"speaker":"...","speaker_role":"agent"|"customer","text":"...","time":"MM:SS"}],"transcript_summary":"2-3 sentences","sentiment":"Positive"|"Neutral"|"Negative","outcome":"booked"|"connected"|"inquiry"|"follow_up"|"rescheduled"|"not_interested"}.`,
+              },
+              { role: 'user', content: segLines.join('\n') },
+            ],
+          }),
+        });
+        if (chatRes.ok) {
+          const chatJson = await chatRes.json();
+          const content = chatJson?.choices?.[0]?.message?.content || '{}';
+          parsed = JSON.parse(content);
+        }
+      } catch { /* fall through to direct segments */ }
+      if (!parsed?.transcript?.length) {
+        parsed = {
+          transcript: segments.map((s, idx) => ({
+            speaker: idx % 2 === 0 ? auraSpeakerLabel : contactSpeakerLabel,
+            speaker_role: idx % 2 === 0 ? 'agent' : 'customer',
+            text: String(s.text || '').trim(),
+            time: fmtTime(s.start),
+          })).filter((t) => t.text),
+          transcript_summary: String(wData.text || '').slice(0, 320),
+          sentiment: 'Neutral',
+          outcome: 'connected',
+        };
+      }
+    } else {
       throw new Error(lastErr || 'Gemini API error: all models unavailable');
     }
-    const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-    const parsed = JSON.parse(rawText);
 
     if (parsed.transcript && parsed.transcript.length > 0) {
       await db.query(
