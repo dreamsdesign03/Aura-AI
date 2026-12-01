@@ -170,7 +170,7 @@ async function dispatchSarvamCall({ phoneE164, vars, metadata, appId, appVersion
   if (appVersion != null) {
     appConfig.app_version = Number(appVersion);
   } else if (isMisha) {
-    appConfig.app_version = Number(process.env.SARVAM_MISHA_APP_VERSION || 14);
+    appConfig.app_version = Number(process.env.SARVAM_MISHA_APP_VERSION || 15);
   } else {
     appConfig.app_version = Number(process.env.SARVAM_RIA_APP_VERSION || 34);
   }
@@ -503,7 +503,7 @@ function buildSarvamCampaignBody({ name, description, settings, startIso, endIso
     ? MISHA_APP_ID
     : (process.env.SARVAM_RIA_APP_ID || 'Aura-Outbou-824024af-4678');
   const bulkAppVersion = isMisha
-    ? Number(process.env.SARVAM_MISHA_APP_VERSION || 14)
+    ? Number(process.env.SARVAM_MISHA_APP_VERSION || 15)
     : Number(process.env.SARVAM_RIA_APP_VERSION || 34);
   return {
     name: String(name || 'AuraAI campaign').slice(0, 100),
