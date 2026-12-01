@@ -733,22 +733,22 @@ router.get('/overview', requireUser, async (req, res) => {
         const [mAppts, cAppts] = await Promise.all([
           db.query(
             `SELECT * FROM clinic_appointments
-              WHERE (user_id = $1 OR user_id IS NULL) AND starts_at >= $2 AND starts_at < $3
-                AND status IN ('booked','confirmed')
-              ORDER BY starts_at ASC LIMIT 12`,
-            [userId, end, horizon]
+              WHERE (user_id = $1 OR user_id IS NULL) AND starts_at >= NOW()
+                AND status IN ('booked','confirmed','accepted','scheduled','rescheduled','pending')
+              ORDER BY starts_at ASC LIMIT 20`,
+            [userId]
           ),
           db.query(
             `SELECT * FROM calendly_events
               WHERE (user_id = $1 OR user_id IS NULL) AND COALESCE(is_deleted, false) = false
-                AND start_time >= $2 AND start_time < $3
-                AND status IN ('confirmed','accepted','booked')
-              ORDER BY start_time ASC LIMIT 12`,
-            [userId, end, horizon]
+                AND start_time >= NOW()
+                AND status IN ('confirmed','accepted','booked','scheduled','rescheduled','pending')
+              ORDER BY start_time ASC LIMIT 20`,
+            [userId]
           )
         ]);
         const mappedCal = cAppts.rows.map(mapCalRowToClinic);
-        return { rows: [...mAppts.rows, ...mappedCal].sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)).slice(0, 12) };
+        return { rows: [...mAppts.rows, ...mappedCal].sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)).slice(0, 20) };
       })(),
       db.query(
         `SELECT * FROM clinic_tasks WHERE user_id = $1 AND status = 'open'
@@ -800,6 +800,33 @@ router.get('/overview', requireUser, async (req, res) => {
       }
     }
 
+    const [mSummary, cSummary] = await Promise.all([
+      db.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status IN ('completed', 'visited', 'arrived'))::int AS visited,
+           COUNT(*) FILTER (WHERE status IN ('no_show', 'noshow'))::int AS no_show,
+           COUNT(*) FILTER (WHERE starts_at >= NOW() AND status IN ('booked','confirmed','accepted','scheduled','rescheduled','pending'))::int AS next_booked
+         FROM clinic_appointments
+         WHERE (user_id = $1 OR user_id IS NULL)`,
+        [userId]
+      ),
+      db.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status IN ('completed', 'visited', 'arrived'))::int AS visited,
+           COUNT(*) FILTER (WHERE status IN ('no_show', 'noshow'))::int AS no_show,
+           COUNT(*) FILTER (WHERE start_time >= NOW() AND status IN ('confirmed','accepted','booked','scheduled','rescheduled','pending'))::int AS next_booked
+         FROM calendly_events
+         WHERE (user_id = $1 OR user_id IS NULL) AND COALESCE(is_deleted, false) = false`,
+        [userId]
+      ),
+    ]);
+
+    const appointmentSummary = {
+      visited: (mSummary.rows[0]?.visited || 0) + (cSummary.rows[0]?.visited || 0),
+      noShow: (mSummary.rows[0]?.no_show || 0) + (cSummary.rows[0]?.no_show || 0),
+      nextBooked: (mSummary.rows[0]?.next_booked || 0) + (cSummary.rows[0]?.next_booked || 0),
+    };
+
     res.json({
       user: req.user,
       date: start.toISOString(),
@@ -812,6 +839,7 @@ router.get('/overview', requireUser, async (req, res) => {
         revenueCollected: revenue.collected,
         packages: revenue.packages,
       },
+      appointmentSummary,
       funnel,
       today: appointmentsToday,
       upcoming: upcoming.rows,

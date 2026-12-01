@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'wouter';
 import {
   Users, CalendarDays, PhoneCall, IndianRupee, Plus, RefreshCw,
-  ArrowUpRight, Check, Sparkles, ClipboardList,
+  ArrowUpRight, Check, Sparkles, ClipboardList, CheckCircle2, UserX, CalendarClock,
 } from 'lucide-react';
 import { clinicApi, money, timeLabel, dateLabel } from '@/clinic/api';
 import { PageHead, Card, CardHead, Kpi, StatusChip, BarRow, EmptyState, Spinner, Avatar } from '@/clinic/ui';
@@ -36,6 +36,7 @@ export default function ClinicOverview() {
   const funnel = data?.funnel || [];
   const maxStage = useMemo(() => Math.max(1, ...funnel.map((f) => f.count)), [funnel]);
   const upcomingList = data?.upcoming || [];
+  const apptSummary = data?.appointmentSummary || { visited: 0, noShow: 0, nextBooked: upcomingList.length };
 
   if (isError) {
     return (
@@ -76,6 +77,44 @@ export default function ClinicOverview() {
             <Kpi label="Today's Appointments" value={data.kpis.appointmentsToday} foot={`${data.today.filter((a) => a.status === 'arrived').length} arrived`} icon={CalendarDays} color="#CB3273" bg="#FDF2F8" border="#FBCFE8" />
             <Kpi label="Calls Today" value={data.kpis.callsToday} foot="AI + bulk calling" icon={PhoneCall} color="#7C3AED" bg="#F5F3FF" border="#DDD6FE" />
             <Kpi label="Revenue Collected" value={money(data.kpis.revenueCollected)} foot={`${money(data.kpis.revenueSold)} in packages`} icon={IndianRupee} color="#10B981" bg="#ECFDF5" border="#A7F3D0" />
+          </div>
+
+          <div
+            className="co-rise-1"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              gap: 14,
+              marginBottom: 18,
+            }}
+          >
+            <Kpi
+              label="Visited Appointments"
+              value={apptSummary.visited}
+              foot="Completed & arrived patients"
+              icon={CheckCircle2}
+              color="#059669"
+              bg="#ECFDF5"
+              border="#A7F3D0"
+            />
+            <Kpi
+              label="No-Show Appointments"
+              value={apptSummary.noShow}
+              foot="Missed scheduled visits"
+              icon={UserX}
+              color="#DC2626"
+              bg="#FEF2F2"
+              border="#FECACA"
+            />
+            <Kpi
+              label="Next Booked"
+              value={apptSummary.nextBooked}
+              foot="Upcoming booked appointments"
+              icon={CalendarClock}
+              color="#A4285E"
+              bg="#FBE9F1"
+              border="#F7D6E4"
+            />
           </div>
 
           <div className="co-split co-rise-2">
@@ -125,10 +164,10 @@ export default function ClinicOverview() {
                 )}
               </Card>
 
-              {/* Upcoming online consultations */}
+              {/* Next Booked Appointments */}
               {upcomingList.length > 0 && (
                 <Card>
-                  <CardHead title="Upcoming consultations" hint={`${upcomingList.length} scheduled`}>
+                  <CardHead title="Next booked appointments" hint={`${upcomingList.length} scheduled`}>
                     <Link href="/clinic/appointments" className="co-btn co-btn-sm">View all</Link>
                   </CardHead>
                   <div className="co-table-wrap">
