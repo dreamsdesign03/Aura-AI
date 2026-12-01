@@ -422,7 +422,7 @@ function normalizeSarvamSettings(input) {
   const sd = on.short_duration && typeof on.short_duration === 'object' ? on.short_duration : {};
 
   return {
-    agentType: String(raw?.agentType || '').toLowerCase() === 'misha' ? 'misha' : 'ria',
+    agentType: String(s?.agentType || '').toLowerCase() === 'misha' ? 'misha' : 'ria',
     start: { mode: startMode, at: startAt },
     end: { mode: endMode, at: endAt },
     attemptsPerSecond: aps,
