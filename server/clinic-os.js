@@ -5250,7 +5250,9 @@ async function transcribePlivoRecording(callId, recordingUrl) {
   );
   if (!claim.rows.length) return null;
   try {
-    if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured on the server');
+    if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+      throw new Error('Neither GEMINI_API_KEY nor GROQ_API_KEY is configured on the server');
+    }
     const callMetaRes = await db.query(
       `SELECT ac.agent_name, ac.lead_name, ac.to_phone, ac.from_phone, ac.direction,
               CONCAT_WS(' ', l.first_name, l.last_name) AS lead_full_name
@@ -5281,16 +5283,24 @@ async function transcribePlivoRecording(callId, recordingUrl) {
 
     const prompt = `You are an expert clinical conversation transcriptionist and analyst for Dr. Aditya Shah's Aura Laser & Cosmetic Clinic.
 Listen carefully to this phone call recording between the Aura Clinic user ("${auraSpeakerLabel}") and the external contact ("${contactSpeakerLabel}").
+CRITICAL LANGUAGE & ACCURACY RULES:
+- Transcribe EVERY turn VERBATIM in the EXACT language and script it was actually spoken:
+  * If spoken in Gujarati -> write in Gujarati script (ગુજરાતી).
+  * If spoken in Hindi -> write in Devanagari script (हिन्दी).
+  * If spoken in English -> write in English.
+  * If mixed (Gujlish/Hinglish) -> preserve the exact spoken words without translating.
+- NEVER translate Gujarati or Hindi into English.
+- ONLY transcribe what is actually audible in the audio. NEVER invent, guess, or fabricate dialogue.
 Produce a valid JSON object with:
 1. "transcript": Array of conversation turns. Each turn MUST be:
    {
      "speaker": "${auraSpeakerLabel}" | "${contactSpeakerLabel}",
      "speaker_role": "agent" | "customer",
-     "text": "Exact words spoken (preserve Hindi, Gujarati, or English phrases accurately)",
+     "text": "Exact verbatim words spoken in the original spoken language",
      "time": "MM:SS"
    }
-   Use "${auraSpeakerLabel}" (with speaker_role "agent") for the person speaking from Aura Clinic / web dialer, and "${contactSpeakerLabel}" (with speaker_role "customer") for the person on the other end of the call.
-2. "transcript_summary": 2-3 sentences summarizing what was discussed, doctor requested, branch, treatments, and call outcome.
+   Use "${auraSpeakerLabel}" (with speaker_role "agent") for the Aura Clinic user speaking from the web dialer, and "${contactSpeakerLabel}" (with speaker_role "customer") for the external person on the phone.
+2. "transcript_summary": 2-3 concise sentences summarizing what was discussed and the call outcome.
 3. "sentiment": "Positive" | "Neutral" | "Negative"
 4. "outcome": "booked" | "connected" | "inquiry" | "follow_up" | "rescheduled" | "not_interested"
 
@@ -5334,18 +5344,28 @@ Return ONLY valid JSON.`;
     } else if (process.env.GROQ_API_KEY) {
       // Fallback to Groq Whisper + Groq Chat when Gemini is unavailable/rate-limited
       const groqKey = process.env.GROQ_API_KEY.trim();
-      const form = new FormData();
-      form.append('file', new Blob([arrayBuf], { type: 'audio/mpeg' }), `call-${callId}.mp3`);
-      form.append('model', 'whisper-large-v3-turbo');
-      form.append('response_format', 'verbose_json');
-      const wRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${groqKey}` },
-        body: form,
-      });
-      if (!wRes.ok) {
-        const wErr = await wRes.text();
-        throw new Error(`${lastErr || 'Gemini unavailable'} | Groq Whisper error: ${wRes.status} ${wErr}`);
+      let wRes = null;
+      for (const wModel of ['whisper-large-v3', 'whisper-large-v3-turbo']) {
+        const form = new FormData();
+        form.append('file', new Blob([arrayBuf], { type: 'audio/mpeg' }), `call-${callId}.mp3`);
+        form.append('model', wModel);
+        form.append('response_format', 'verbose_json');
+        form.append('temperature', '0');
+        form.append('prompt', 'Verbatim phone call in Gujarati, Hindi, or English. Keep each sentence in its exact spoken language (ગુજરાતી, हिन्दी, or English).');
+        const attempt = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${groqKey}` },
+          body: form,
+        });
+        if (attempt.ok) {
+          wRes = attempt;
+          break;
+        }
+        wRes = attempt;
+      }
+      if (!wRes || !wRes.ok) {
+        const wErr = wRes ? await wRes.text() : 'Unknown error';
+        throw new Error(`${lastErr || 'Gemini unavailable'} | Groq Whisper error: ${wRes?.status} ${wErr}`);
       }
       const wData = await wRes.json();
       const segments = Array.isArray(wData.segments) && wData.segments.length > 0
@@ -5370,7 +5390,7 @@ Return ONLY valid JSON.`;
             messages: [
               {
                 role: 'system',
-                content: `Format this phone call transcript between Aura Clinic ("${auraSpeakerLabel}", speaker_role "agent") and external contact ("${contactSpeakerLabel}", speaker_role "customer"). Return valid JSON with: {"transcript":[{"speaker":"...","speaker_role":"agent"|"customer","text":"...","time":"MM:SS"}],"transcript_summary":"2-3 sentences","sentiment":"Positive"|"Neutral"|"Negative","outcome":"booked"|"connected"|"inquiry"|"follow_up"|"rescheduled"|"not_interested"}.`,
+                content: `Format this phone call transcript between Aura Clinic ("${auraSpeakerLabel}", speaker_role "agent") and external contact ("${contactSpeakerLabel}", speaker_role "customer"). CRITICAL: Keep EVERY sentence verbatim in its exact original spoken language and script (Gujarati, Hindi, or English). NEVER translate Gujarati or Hindi into English, and NEVER invent lines. Return valid JSON: {"transcript":[{"speaker":"...","speaker_role":"agent"|"customer","text":"...","time":"MM:SS"}],"transcript_summary":"2-3 sentences","sentiment":"Positive"|"Neutral"|"Negative","outcome":"booked"|"connected"|"inquiry"|"follow_up"|"rescheduled"|"not_interested"}.`,
               },
               { role: 'user', content: segLines.join('\n') },
             ],
