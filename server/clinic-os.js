@@ -5238,16 +5238,22 @@ async function fetchPlivoRecordingUrl(callUuid, callMeta = null) {
 }
 
 // Helper: Transcribe Plivo audio using Gemini 2.5 Flash
-async function transcribePlivoRecording(callId, recordingUrl) {
+async function transcribePlivoRecording(callId, recordingUrl, { force = false } = {}) {
   if (!recordingUrl) return null;
-  const claim = await db.query(
-    `UPDATE ai_calls SET transcription_status = 'processing', transcription_error = NULL, updated_at = NOW()
-      WHERE id = $1
-        AND (COALESCE(transcription_status, 'pending') = 'pending'
-             OR (transcription_status = 'processing' AND updated_at < NOW() - INTERVAL '3 minutes'))
-        AND (transcript IS NULL OR jsonb_typeof(transcript) = 'null' OR transcript = '[]'::jsonb)
-      RETURNING id`, [callId]
-  );
+  const claim = force
+    ? await db.query(
+        `UPDATE ai_calls SET transcription_status = 'processing', transcription_error = NULL, updated_at = NOW()
+          WHERE id = $1
+          RETURNING id`, [callId]
+      )
+    : await db.query(
+        `UPDATE ai_calls SET transcription_status = 'processing', transcription_error = NULL, updated_at = NOW()
+          WHERE id = $1
+            AND (COALESCE(transcription_status, 'pending') = 'pending'
+                 OR (transcription_status = 'processing' AND updated_at < NOW() - INTERVAL '3 minutes'))
+            AND (transcript IS NULL OR jsonb_typeof(transcript) = 'null' OR transcript = '[]'::jsonb)
+          RETURNING id`, [callId]
+      );
   if (!claim.rows.length) return null;
   try {
     if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
@@ -5856,9 +5862,9 @@ router.post('/call-review/:id/transcribe', requireUser, async (req, res) => {
       }
     }
     if (!recUrl) return res.status(400).json({ error: 'No audio recording found for this call' });
-    await db.query(`UPDATE ai_calls SET transcription_status = 'pending', transcription_error = NULL WHERE id = $1 AND (transcript IS NULL OR jsonb_typeof(transcript) = 'null' OR transcript = '[]'::jsonb)`, [call.id]);
+    await db.query(`UPDATE ai_calls SET transcription_status = 'pending', transcription_error = NULL WHERE id = $1`, [call.id]);
 
-    const result = await transcribePlivoRecording(call.id, recUrl);
+    const result = await transcribePlivoRecording(call.id, recUrl, { force: true });
     if (!result) return res.status(500).json({ error: 'Failed to transcribe audio with AI' });
 
     res.json({ success: true, ...result });
