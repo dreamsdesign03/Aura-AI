@@ -5237,7 +5237,155 @@ async function fetchPlivoRecordingUrl(callUuid, callMeta = null) {
   }
 }
 
-// Helper: Transcribe Plivo audio using Gemini 2.5 Flash
+function formatTranscriptTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+async function analyzeDiarizedTranscript(rawTurns, fallbackText, auraSpeakerLabel) {
+  const uniqueSpeakers = [...new Set(rawTurns.map((t) => t.speaker_id))];
+  const dialogue = rawTurns.map((t) => `[${t.time}] ${t.speaker_id}: ${t.text}`).join('\n');
+  const analysisPrompt = `Analyze this diarized phone call transcript for Dr. Aditya Shah's Aura Laser & Cosmetic Clinic.
+Speakers in the transcript: ${uniqueSpeakers.join(', ')}.
+The Aura Clinic user is "${auraSpeakerLabel}" (who represents the clinic, greets as Aura/clinic, or discusses treatments/appointments).
+Return ONLY valid JSON:
+{
+  "agent_speaker_id": "${uniqueSpeakers[0] || 'speaker_0'}",
+  "transcript_summary": "2-3 concise English sentences summarizing what was discussed and the call outcome.",
+  "sentiment": "Positive" | "Neutral" | "Negative",
+  "outcome": "booked" | "connected" | "inquiry" | "follow_up" | "rescheduled" | "not_interested"
+}`;
+
+  if (process.env.GROQ_API_KEY) {
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY.trim()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'openai/gpt-oss-120b',
+          response_format: { type: 'json_object' },
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: analysisPrompt },
+            { role: 'user', content: dialogue },
+          ],
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        return JSON.parse(json?.choices?.[0]?.message?.content || '{}');
+      }
+    } catch { /* fall through to Gemini */ }
+  }
+
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY.trim()}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `${analysisPrompt}\n\n${dialogue}` }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+          }),
+        }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        return JSON.parse(json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+      }
+    } catch { /* fall through to deterministic fallback */ }
+  }
+
+  return {
+    agent_speaker_id: uniqueSpeakers[0] || 'speaker_0',
+    transcript_summary: String(fallbackText || '').slice(0, 320),
+    sentiment: 'Neutral',
+    outcome: 'connected',
+  };
+}
+
+async function transcribeWithElevenLabs(arrayBuf, callId, { auraSpeakerLabel, contactSpeakerLabel }) {
+  const apiKey = (process.env.ELEVENLABS_API_KEY || '').trim();
+  if (!apiKey) return { parsed: null, error: 'ELEVENLABS_API_KEY not configured' };
+
+  let elData = null;
+  let lastErr = '';
+  for (const modelId of ['scribe_v2', 'scribe_v1']) {
+    const form = new FormData();
+    form.append('file', new Blob([arrayBuf], { type: 'audio/mpeg' }), `call-${callId}.mp3`);
+    form.append('model_id', modelId);
+    form.append('diarize', 'true');
+    form.append('num_speakers', '2');
+    form.append('timestamps_granularity', 'word');
+    form.append('tag_audio_events', 'false');
+
+    const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+      method: 'POST',
+      headers: { 'xi-api-key': apiKey },
+      body: form,
+    });
+    if (res.ok) {
+      elData = await res.json();
+      break;
+    }
+    const errText = await res.text();
+    lastErr = `ElevenLabs STT (${modelId}): ${res.status} ${errText}`;
+    if (res.status === 401 || res.status === 403) break;
+  }
+
+  if (!elData) return { parsed: null, error: lastErr || 'ElevenLabs STT failed' };
+
+  const words = Array.isArray(elData.words) ? elData.words : [];
+  const rawTurns = [];
+  let current = null;
+  for (const w of words) {
+    if (w.type === 'audio_event') continue;
+    const spk = w.speaker_id || 'speaker_0';
+    const piece = String(w.text || '');
+    if (!current || current.speaker_id !== spk) {
+      if (current && current.text.trim()) {
+        rawTurns.push({ speaker_id: current.speaker_id, time: current.time, text: current.text.trim() });
+      }
+      current = { speaker_id: spk, time: formatTranscriptTime(w.start), text: piece };
+    } else {
+      current.text += piece;
+    }
+  }
+  if (current && current.text.trim()) {
+    rawTurns.push({ speaker_id: current.speaker_id, time: current.time, text: current.text.trim() });
+  }
+  if (rawTurns.length === 0 && String(elData.text || '').trim()) {
+    rawTurns.push({ speaker_id: 'speaker_0', time: '00:00', text: String(elData.text).trim() });
+  }
+  if (rawTurns.length === 0) {
+    return { parsed: null, error: 'ElevenLabs STT returned no speech turns' };
+  }
+
+  const analysis = await analyzeDiarizedTranscript(rawTurns, elData.text, auraSpeakerLabel);
+  const agentSpeakerId = analysis.agent_speaker_id || 'speaker_0';
+
+  return {
+    error: null,
+    parsed: {
+      transcript: rawTurns.map((t) => {
+        const isAgent = t.speaker_id === agentSpeakerId;
+        return {
+          speaker: isAgent ? auraSpeakerLabel : contactSpeakerLabel,
+          speaker_role: isAgent ? 'agent' : 'customer',
+          text: t.text,
+          time: t.time,
+        };
+      }),
+      transcript_summary: analysis.transcript_summary || String(elData.text || '').slice(0, 320),
+      sentiment: analysis.sentiment || 'Neutral',
+      outcome: analysis.outcome || 'connected',
+    },
+  };
+}
+
+// Helper: Transcribe Plivo audio (ElevenLabs STT primary, Gemini / Groq fallback)
 async function transcribePlivoRecording(callId, recordingUrl, { force = false } = {}) {
   if (!recordingUrl) return null;
   const claim = force
@@ -5256,8 +5404,8 @@ async function transcribePlivoRecording(callId, recordingUrl, { force = false } 
       );
   if (!claim.rows.length) return null;
   try {
-    if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
-      throw new Error('Neither GEMINI_API_KEY nor GROQ_API_KEY is configured on the server');
+    if (!process.env.ELEVENLABS_API_KEY && !process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+      throw new Error('Neither ELEVENLABS_API_KEY, GEMINI_API_KEY, nor GROQ_API_KEY is configured on the server');
     }
     const callMetaRes = await db.query(
       `SELECT ac.agent_name, ac.lead_name, ac.to_phone, ac.from_phone, ac.direction,
@@ -5312,10 +5460,24 @@ Produce a valid JSON object with:
 
 Return ONLY valid JSON.`;
 
+    let parsed = null;
+    let lastErr = '';
+
+    // 1. Primary: ElevenLabs Speech-to-Text (native diarization + Gujarati/Hindi/English verbatim)
+    if (process.env.ELEVENLABS_API_KEY) {
+      const elResult = await transcribeWithElevenLabs(arrayBuf, callId, { auraSpeakerLabel, contactSpeakerLabel });
+      if (elResult.parsed) {
+        parsed = elResult.parsed;
+      } else if (elResult.error) {
+        lastErr = elResult.error;
+        console.warn(`[Plivo Transcribe] ElevenLabs fallback on call ${callId}:`, elResult.error);
+      }
+    }
+
+    // 2. Fallback: Gemini multimodal audio
     const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash'];
     let geminiData = null;
-    let lastErr = '';
-    if (process.env.GEMINI_API_KEY) {
+    if (!parsed && process.env.GEMINI_API_KEY) {
       for (const model of candidateModels) {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
         const geminiRes = await fetch(geminiUrl, {
@@ -5343,8 +5505,9 @@ Return ONLY valid JSON.`;
       }
     }
 
-    let parsed = null;
-    if (geminiData) {
+    if (parsed) {
+      // Already transcribed by ElevenLabs
+    } else if (geminiData) {
       const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
       parsed = JSON.parse(rawText);
     } else if (process.env.GROQ_API_KEY) {
