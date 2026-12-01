@@ -4456,6 +4456,60 @@ function cleanCompanyName(raw) {
   return name.replace(/[,\s\-]+$/g, '').trim();
 }
 
+function extractStrictIcpTerms(icp) {
+  const stopWords = new Set([
+    'india', 'usa', 'uk', 'uae', 'canada', 'australia', 'cities', 'tier', 'all',
+    'icp', 'lead', 'leads', 'target', 'business', 'businesses', 'company', 'companies',
+    'owner', 'founder', 'cofounder', 'director', 'manager', 'ceo', 'head', 'partner',
+    'and', 'the', 'for', 'with', 'from', 'near', 'best', 'top'
+  ]);
+  const rawList = [];
+  if (Array.isArray(icp?.industries)) rawList.push(...icp.industries);
+  else if (icp?.industries) rawList.push(icp.industries);
+  if (rawList.length === 0) {
+    if (icp?.name) rawList.push(icp.name);
+    if (Array.isArray(icp?.roles)) rawList.push(...icp.roles);
+    else if (icp?.roles) rawList.push(icp.roles);
+  }
+  const phrases = [];
+  const keywords = new Set();
+  for (const item of rawList) {
+    for (const part of String(item || '').split(/[,/|;&]+/)) {
+      const clean = part.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!clean || stopWords.has(clean)) continue;
+      if (clean.length >= 3) phrases.push(clean);
+      for (const word of clean.split(' ')) {
+        if (word.length >= 3 && !stopWords.has(word)) keywords.add(word);
+      }
+    }
+  }
+  return { phrases, keywords: [...keywords], allText: `${icp?.name || ''} ${rawList.join(' ')}`.toLowerCase() };
+}
+
+function matchesStrictIcp(lead, icp) {
+  const { phrases, keywords, allText } = extractStrictIcpTerms(icp);
+  if (phrases.length === 0 && keywords.length === 0) return true;
+
+  const haystack = `${lead?.company || ''} ${lead?.industry || ''} ${lead?.designation || ''} ${lead?.title || ''} ${lead?.category || ''}`
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!haystack) return false;
+
+  const icpWantsDerm = /dermatolog|derma|skin\s*clinic|laser\s*clinic|tricholog|hair\s*transplant|plastic\s*surg/i.test(allText);
+  const leadLooksDerm = /dermatolog|skin\s*clinic|laser\s*clinic|tricholog|hair\s*transplant|plastic\s*surg/i.test(haystack);
+
+  const hasPhrase = phrases.some((p) => haystack.includes(p));
+  const hasKeyword = keywords.some((k) => new RegExp(`\\b${k}`, 'i').test(haystack));
+
+  if (!icpWantsDerm && leadLooksDerm && !hasPhrase) {
+    return false;
+  }
+  return hasPhrase || hasKeyword;
+}
+
 async function fetchGeminiLeads(icp, count = 10, geminiKey) {
   const apiKey = geminiKey || process.env.GEMINI_API_KEY;
   const name = icp?.name || 'Dermatology & Cosmetic Clinics';
@@ -4467,9 +4521,10 @@ async function fetchGeminiLeads(icp, count = 10, geminiKey) {
   const roleStr = roles.join(', ');
   const marketStr = markets.filter(m => !/tier|cities|all/i.test(m)).slice(0, 3).join(', ') || 'Vadodara, Gujarat';
 
-  // Differentiate D2C Brand ICP vs Clinic ICP
-  const isD2CBrandICP = /d2c|brand|cosmeceutical|skincare brand|personal care|e-commerce|consumer goods/i.test(name + ' ' + indStr) 
+  // Differentiate D2C Brand ICP vs Clinic ICP vs Custom ICP (e.g. Makeup Artist, Salon, etc.)
+  const isD2CBrandICP = /d2c|brand|cosmeceutical|skincare brand|personal care|e-commerce|consumer goods/i.test(name + ' ' + indStr)
     && !/multi-branch|clinic owner|aesthetic medicine|laser center/i.test(name + ' ' + roleStr);
+  const isClinicICP = !isD2CBrandICP && /clinic|dermatolog|doctor|aesthetic|medspa|surgery/i.test(name + ' ' + indStr + ' ' + roleStr);
 
   const prompt = isD2CBrandICP
     ? `You are a B2B Lead Generation & Market Intelligence Expert.
@@ -4503,7 +4558,8 @@ CRITICAL RULES:
     "country": "Real location (City, Country) — do NOT invent or default"
   }
 ]`
-    : `You are a B2B Lead Generation & Market Intelligence Expert.
+    : isClinicICP
+      ? `You are a B2B Lead Generation & Market Intelligence Expert.
 Find EXACTLY ${count} REAL, active Multi-Branch Dermatology & Cosmetic Clinics matching this ICP:
 - Target ICP Name: "${name}"
 - Target Industries: "${indStr}"
@@ -4531,6 +4587,35 @@ CRITICAL RULES:
     "phone": "+91 XXXXXXXXXX",
     "website": "https://www.clinicdomain.com",
     "industry": "Dermatology & Cosmetic Clinics",
+    "country": "Location (City, Country)"
+  }
+]`
+      : `You are a B2B Lead Generation & Market Intelligence Expert.
+Find EXACTLY ${count} REAL, active businesses or professionals that STRICTLY match ONLY this ICP:
+- Target ICP Name: "${name}"
+- Target Industries / Category: "${indStr}"
+- Target Decision Maker Roles: "${roleStr}"
+- Target Markets/Locations: "${marketStr}"
+
+CRITICAL STRICTNESS RULES:
+1. EVERY SINGLE result MUST strictly belong to "${indStr || name}" and the role "${roleStr}".
+2. NEVER return dermatologists, skin clinics, laser clinics, hospitals, banks, universities, IT companies, or any unrelated category unless explicitly specified in Target Industries above.
+3. DO NOT invent, guess, or fabricate any business or person — only real, verifiable businesses/studios/professionals with real names.
+4. company MUST be the SHORT business/studio name only — NEVER a tagline, service list, SEO title, or anything containing "—", "|", "Best", or a location suffix.
+5. firstName and lastName MUST be the real owner/artist/decision-maker's name.
+6. industry MUST accurately reflect "${indStr || name}".
+7. country MUST be the REAL city & country where the business is actually located — NEVER guessed; if unknown, output "".
+8. Output MUST be valid JSON Array only with NO markdown formatting:
+[
+  {
+    "company": "Business / Studio Name",
+    "firstName": "First Name",
+    "lastName": "Last Name",
+    "designation": "Job Title (matching ${roleStr})",
+    "email": "contact email",
+    "phone": "+91 XXXXXXXXXX",
+    "website": "https://...",
+    "industry": "${industries[0] || name}",
     "country": "Location (City, Country)"
   }
 ]`;
@@ -4564,8 +4649,9 @@ CRITICAL RULES:
           const cleaned = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
           const leads = JSON.parse(cleaned);
           if (Array.isArray(leads) && leads.length > 0) {
-            console.log(`[fetchGeminiLeads] SUCCESS with model "${model}": ${leads.length} leads generated`);
-            return leads;
+            const strictLeads = leads.filter((l) => matchesStrictIcp(l, icp));
+            console.log(`[fetchGeminiLeads] SUCCESS with model "${model}": ${leads.length} generated, ${strictLeads.length} matched strict ICP`);
+            if (strictLeads.length > 0) return strictLeads;
           }
         }
       } catch (e) {
@@ -4598,8 +4684,9 @@ CRITICAL RULES:
         const match = cleaned.match(/\[[\s\S]*\]/);
         const leads = JSON.parse(match ? match[0] : cleaned);
         if (Array.isArray(leads) && leads.length > 0) {
-          console.log(`[fetchGeminiLeads] SUCCESS with Groq fallback: ${leads.length} leads generated`);
-          return leads;
+          const strictLeads = leads.filter((l) => matchesStrictIcp(l, icp));
+          console.log(`[fetchGeminiLeads] SUCCESS with Groq fallback: ${leads.length} generated, ${strictLeads.length} matched strict ICP`);
+          if (strictLeads.length > 0) return strictLeads;
         }
       }
     } catch (e) {
@@ -4607,9 +4694,12 @@ CRITICAL RULES:
     }
   }
 
-  // Smart ICP Discovery Engine: Real working websites & exact target market locations
+  // Only use hardcoded templates if ICP explicitly targets Clinic or D2C Brand
+  if (!isClinicICP && !isD2CBrandICP) {
+    console.log(`[fetchGeminiLeads] No strict matches for custom ICP "${name}"; returning empty list instead of clinic/brand defaults.`);
+    return [];
+  }
   console.log(`[fetchGeminiLeads] Using Aura AI ICP Discovery Engine fallback for "${name}" (isD2CBrandICP=${isD2CBrandICP})`);
-  const isClinicICP = !isD2CBrandICP && /clinic|dermatolog|doctor|aesthetic|medspa|surgery/i.test(name + ' ' + indStr + ' ' + roleStr);
 
   const targetCities = markets.filter(m => !/tier|cities|all|india|usa|uk/i.test(m));
   const validCities = targetCities.length > 0 ? targetCities : ['Vadodara', 'Surat', 'Ahmedabad'];
@@ -5012,13 +5102,14 @@ app.post('/api/leads/fetch-poll', async (req, res) => {
               }
 
               let phone = item.phone || item.phoneUnformatted || item.phoneNumber || (Array.isArray(item.phones) && item.phones[0]) || '';
-              let category = item.categoryName || item.category || (icp.industries || [])[0] || 'Dermatology / Clinic';
+              let category = item.categoryName || item.category || (icp.industries || [])[0] || icp.name || 'Target Business';
+              const defaultDesig = (Array.isArray(icp.roles) && icp.roles[0]) || (/clinic|dermatolog/i.test(icp.name || '') ? 'Clinic Owner / Doctor' : 'Owner / Founder');
               
               // Location formatting
               const locParts = [item.city, item.state, item.countryCode].filter(Boolean);
               const locationStr = locParts.length > 0 ? locParts.join(', ') : '';
 
-              return {
+              const candidateLead = {
                 firstName: cleanCompanyName(name),
                 lastName: '',
                 company: cleanCompanyName(name),
@@ -5027,10 +5118,11 @@ app.post('/api/leads/fetch-poll', async (req, res) => {
                 website: website || null,
                 industry: category,
                 country: locationStr,
-                designation: 'Clinic Owner / Doctor',
+                designation: defaultDesig,
                 source: 'google_maps',
                 icpId: icpId ? Number(icpId) : null,
               };
+              return matchesStrictIcp(candidateLead, icp) ? candidateLead : null;
             }).filter(Boolean);
 
             // Fetch existing leads for dedup
@@ -5145,7 +5237,7 @@ app.post('/api/leads/fetch-poll', async (req, res) => {
 
           const apolloLeads = [];
 
-          // Strict positive relevance matcher: guarantees lead belongs to ICP industries or beauty/clinic category
+          // Strict positive relevance matcher: guarantees lead strictly belongs to the requested ICP
           const isTargetBusiness = (compName, indStr, icpInds = []) => {
             const cName = (compName || '').toLowerCase().trim();
             const iStr = (indStr || '').toLowerCase().trim();
@@ -5153,23 +5245,11 @@ app.post('/api/leads/fetch-poll', async (req, res) => {
 
             // Absolute Exclusions: Block Banks, Audit/Consulting, Media/Newspapers, IT, Job sites, Conglomerates
             const absoluteBadPattern = /bank|banking|finance|financial|insurance|kpmg|pwc|deloitte|ey\s|accounting|audit|tata|mahindra|larsen|toubro|l&t|reliance|birla|motors|automobile|careers|freshers|jobs|way2freshers|confidential|newspaper|economic times|geeksforgeeks|edtech|software|infotech|university|college|school|engineering|construction|steel|metals|utilities/i;
-            if (absoluteBadPattern.test(fullStr) && !/dermatology|derma|skincare|skin care|cosmetic|cosmeceutical|clinic/i.test(cName)) {
+            if (absoluteBadPattern.test(fullStr)) {
               return false;
             }
 
-            // Target Pattern: Must contain at least one beauty/clinic/derma keyword
-            const targetPattern = /dermatology|derma|skincare|skin care|cosmetic|cosmeceutical|clinic|aesthetic|hair restoration|trichology|plastic surgery|wellness|beauty|personal care|health & beauty|medspa|d2c beauty|hair care|haircare|body care|laser clinic|spa/i;
-            if (targetPattern.test(fullStr)) return true;
-
-            // Check against ICP industries list
-            for (const ind of icpInds) {
-              const cleaned = String(ind).toLowerCase().replace(/[^a-z0-9]/g, '').trim();
-              if (cleaned.length > 3 && fullStr.replace(/[^a-z0-9]/g, '').includes(cleaned)) {
-                return true;
-              }
-            }
-
-            return false;
+            return matchesStrictIcp({ company: compName, industry: indStr }, { ...icp, industries: icpInds.length ? icpInds : icp.industries });
           };
 
           // Strategy 1: Direct mixed_people search
@@ -5383,10 +5463,13 @@ app.post('/api/leads/fetch-poll', async (req, res) => {
             } catch (e) {}
           }
 
-          const newGeminiLeads = geminiLeads.filter(l => {
-            if (!l.email) return true;
-            return !existingEmails.has(l.email.toLowerCase().trim());
-          }).slice(0, count);
+          const newGeminiLeads = geminiLeads
+            .filter(l => matchesStrictIcp(l, icp))
+            .filter(l => {
+              if (!l.email) return true;
+              return !existingEmails.has(l.email.toLowerCase().trim());
+            })
+            .slice(0, count);
 
           results.totalSkipped += (geminiLeads.length - newGeminiLeads.length);
 

@@ -707,22 +707,37 @@ async function fetchGeminiLeads(icp, count) {
     icp.company_size ? `Company size: ${icp.company_size}` : '',
   ].filter(Boolean).join(' | ');
   const gen = await callGemini(
-    `You are a B2B Lead Generation & Market Intelligence Expert. Generate EXACTLY ${count} REAL businesses that EXACTLY match this ICP. DO NOT invent, guess, or fabricate any business or person — only real, verifiable prospects with their real owner/decision-maker names.
+    `You are a B2B Lead Generation & Market Intelligence Expert. Generate EXACTLY ${count} REAL businesses that STRICTLY match ONLY this ICP. DO NOT invent, guess, or fabricate any business or person — only real, verifiable prospects with their real owner/decision-maker names.
 Rules:
-1. company MUST be the SHORT brand/business name only (e.g. "Cutis Skin & Laser Clinic") — NEVER a tagline, service list, SEO title, or anything with "—", "|", "Best", or a location like "in Mumbai".
+1. company MUST be the SHORT brand/business name only — NEVER a tagline, service list, SEO title, or anything with "—", "|", "Best", or a location like "in Mumbai".
 2. firstName and lastName MUST be the real decision-maker's person name, NOT the business name.
-3. title is the real job title (e.g. Founder, CEO, Medical Director, Owner).
+3. title is the real job title (matching the ICP roles).
 4. email/phone/website must be the business's real contact details.
 5. country MUST be the REAL city & country where the business is actually located — NEVER guessed or filled with the ICP's default location; if you don't know the real location, output "".
+6. STRICT ICP MATCHING: Every result MUST strictly belong to the ICP's Industries/Name (${icp.industries || icp.name}). NEVER include dermatologists, skin clinics, or unrelated industries unless explicitly listed in the ICP.
 Output ONLY JSON array (no markdown) of objects with keys: firstName, lastName, email, phone, company, title, website, industry, country.\nICP: ${icpDesc}`
   );
   const arr = JSON.parse(gen.replace(/```json|```/g, '').trim());
-  return (Array.isArray(arr) ? arr : []).slice(0, count).map(l => ({
-    ...l,
-    company: cleanCompanyName(l.company || ''),
-    linkedin: '',
-    source: 'gemini',
-  }));
+  const icpTerms = String(icp.industries || icp.name || '')
+    .toLowerCase()
+    .split(/[,/|;&\s]+/)
+    .map(w => w.replace(/[^a-z0-9]/g, ''))
+    .filter(w => w.length >= 3 && !['india', 'cities', 'tier', 'all', 'icp', 'lead', 'leads', 'and', 'the', 'for'].includes(w));
+  const icpWantsDerm = /dermatolog|derma|skin\s*clinic|laser\s*clinic|tricholog/i.test(`${icp.name || ''} ${icp.industries || ''}`);
+  return (Array.isArray(arr) ? arr : [])
+    .filter(l => {
+      if (!icpTerms.length) return true;
+      const hay = `${l.company || ''} ${l.industry || ''} ${l.title || ''}`.toLowerCase();
+      if (!icpWantsDerm && /dermatolog|skin\s*clinic|laser\s*clinic/i.test(hay)) return false;
+      return icpTerms.some(t => hay.includes(t));
+    })
+    .slice(0, count)
+    .map(l => ({
+      ...l,
+      company: cleanCompanyName(l.company || ''),
+      linkedin: '',
+      source: 'gemini',
+    }));
 }
 
 async function runLeadHunter(userId, onEvent) {
