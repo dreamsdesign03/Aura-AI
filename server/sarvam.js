@@ -252,7 +252,7 @@ function extractValidSlot(fv) {
 // Extract a clean spoken name from final_agent_variables.
 // Returns a trimmed 1-3 word name string, or empty string if invalid/absent.
 function extractSpokenName(fv) {
-  const BAD = /^(none|null|undefined|nil|n\/a|na|no|false|unknown|customer|patient|caller)$/i;
+  const BAD = /^(none|null|undefined|nil|n\/a|na|no|false|unknown|customer|patient|caller|manan|misha|ria|riya|vishw|aditya|aura|skinnonest)$/i;
   const raw = [fv.confirmed_name, fv.user_name, fv.customer_name, fv.caller_name, fv.patient_name]
     .map(v => String(v || '').trim())
     .find(v => v && !BAD.test(v)) || '';

@@ -548,7 +548,7 @@ function extractNameFromTranscript(transcript) {
   // Pattern: intro phrase followed by 1–3 words (Latin or common Indic characters)
   const NAME_RE = /(?:my name is|name is|mera naam|this is|i am|i'm)\s+([\p{L}\d'-]+(?:\s+[\p{L}\d'-]+){0,2})/iu;
   const AGENT_ROLES = /^(agent|assistant|bot|system|ai)$/i;
-  const BAD_NAMES = /^(ria|riya|ketki|misha|aura|hello|speaking|from|sure|sorry|okay|yes|no)$/i;
+  const BAD_NAMES = /^(ria|riya|ketki|misha|manan|vishw|aditya|skinnonest|aura|hello|speaking|from|sure|sorry|okay|yes|no)$/i;
 
   let lastMatch = null;
   for (const turn of transcript) {
@@ -660,11 +660,13 @@ async function resolveAttempt(attempt, callStatus, outcome, summary, sentiment, 
     }
   }
 
-  // Update contact name: prefer spokenName from agent vars, then transcript extraction
+  // Update contact name ONLY when existing contact.name is empty or a placeholder (never overwrite real sheet/imported names)
   try {
+    const existingContactName = String(contact.name || '').trim();
+    const isPlaceholderName = !existingContactName || /^(lead|patient|unknown|unknown caller|ai caller|unnamed patient|\.|[-]+|\+?\d[\d\s-]{6,})$/i.test(existingContactName);
     const nameFromTranscript = extractNameFromTranscript(transcript);
     const resolvedName = (spokenName && spokenName.trim()) || nameFromTranscript || null;
-    if (resolvedName && resolvedName !== contact.name) {
+    if (isPlaceholderName && resolvedName && resolvedName !== existingContactName) {
       const phoneForName = contact.phone_e164 || contact.phone10;
       if (phoneForName) {
         await updateContactName({ phone: phoneForName, rawName: resolvedName, nameSource: 'call' });

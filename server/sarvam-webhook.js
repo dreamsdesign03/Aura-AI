@@ -324,8 +324,10 @@ async function handleCampaignWebhook(campaignId, payload) {
     }
   }
 
-  // Update contact name from AI call (spoken name extracted from final_agent_variables)
-  if (spokenName) {
+  // Only backfill contact name if existing contact.name is empty or a placeholder (never overwrite real sheet/imported names)
+  const existingContactName = String(contact?.name || '').trim();
+  const isPlaceholderContactName = !existingContactName || /^(lead|patient|unknown|unknown caller|ai caller|unnamed patient|\.|[-]+|\+?\d[\d\s-]{6,})$/i.test(existingContactName);
+  if (spokenName && isPlaceholderContactName) {
     try {
       const phoneForName = contact.phone_e164 || rawPhone;
       await updateContactName({ phone: phoneForName, rawName: spokenName, nameSource: 'call' });
