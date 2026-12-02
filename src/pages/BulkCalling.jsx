@@ -194,6 +194,7 @@ export default function BulkCalling() {
 }
 
 function BulkCallDetail({ id, onBack }) {
+  const isAdmin = useIsAdmin();
   const { toast } = useToast();
   const [campaign, setCampaign] = useState(null);
   const [stats, setStats] = useState({});
