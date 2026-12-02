@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { PhoneOutgoing, Plus, Loader2, RefreshCw, Play, Pause, XCircle, Search, Download, ChevronRight, AlertCircle, Clock, CheckCircle2, Building2 } from "lucide-react";
+import { PhoneOutgoing, Plus, Loader2, RefreshCw, Play, Pause, XCircle, Search, Download, ChevronRight, AlertCircle, Clock, CheckCircle2, Building2, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import BulkCallModal from "@/components/BulkCallModal";
 import EditCampaignModal from "@/components/EditCampaignModal";
@@ -25,6 +25,27 @@ export default function BulkCalling() {
   const [showNew, setShowNew] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [view, setView] = useState('campaigns');
+  const [deletingId, setDeletingId] = useState(null);
+
+  const handleDeleteCampaign = async (e, c) => {
+    e.stopPropagation();
+    if (!confirm(`Delete campaign "${c.name}"? This will remove all its contacts and call logs.`)) return;
+    setDeletingId(c.id);
+    try {
+      const res = await fetch(`/api/bulk-calling/${c.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Delete failed');
+      setCampaigns((prev) => prev.filter((item) => item.id !== c.id));
+      toast({ title: 'Campaign deleted', description: c.name });
+    } catch (err) {
+      toast({ title: 'Could not delete campaign', description: err.message, variant: 'destructive' });
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const loadCampaigns = async () => {
     try {
@@ -115,6 +136,7 @@ export default function BulkCalling() {
                   <th className="px-5 py-3">Booked</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3">Progress</th>
+                  {isAdmin && <th className="px-5 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -144,6 +166,19 @@ export default function BulkCalling() {
                         <div className="text-xs font-semibold text-gray-500">{c.enabled ? 'ON' : 'OFF'}</div>
                       </div>
                     </td>
+                    {isAdmin && (
+                      <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteCampaign(e, c)}
+                          disabled={deletingId === c.id}
+                          title="Delete campaign"
+                          className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
+                        >
+                          {deletingId === c.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
