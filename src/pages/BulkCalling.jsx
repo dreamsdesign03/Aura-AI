@@ -332,11 +332,11 @@ function BulkCallDetail({ id, onBack }) {
   if (loading) return <div className="p-12 flex justify-center h-full items-center"><Loader2 className="w-8 h-8 animate-spin text-pink-600" /></div>;
   if (!campaign) return <div className="p-12 text-center text-red-500">Not found</div>;
 
-  const total = campaign.total;
+  const total = campaign.total || contacts.length;
   const pending = stats.pending || 0;
-  const called = total - pending;
+  const called = (stats.booked || 0) + (stats.not_booked || 0) + (stats.no_answer || 0) + (stats.failed || 0) + (stats.not_interested || 0) + (stats.calling || 0);
 
-  const progressPct = total > 0 ? (called / total) * 100 : 0;
+  const progressPct = total > 0 ? Math.min(100, (called / total) * 100) : 0;
 
   const filteredContacts = contacts.filter(c => {
     if (filterStatus !== 'all' && c.status !== filterStatus) return false;

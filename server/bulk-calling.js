@@ -734,8 +734,12 @@ router.post('/', requireUserCookie, async (req, res) => {
     }
 
     const seenPhones = new Set();
+    const allowlist = process.env.CALL_TEST_ALLOWLIST
+      ? process.env.CALL_TEST_ALLOWLIST.split(',').map((n) => n.trim()).filter(Boolean)
+      : null;
 
-    for (const c of contacts) {
+    // 1. Prepare all contacts in memory
+    const prepared = contacts.map((c) => {
       const phoneObj = normalizePhone(c.phone);
       let status = 'pending';
       let reason = null;
@@ -743,86 +747,164 @@ router.post('/', requireUserCookie, async (req, res) => {
       if (!phoneObj) {
         status = 'invalid';
         reason = 'No valid 10-digit Indian phone number';
+      } else if (seenPhones.has(phoneObj.local)) {
+        status = 'invalid';
+        reason = 'Duplicate phone in file';
       } else {
-        if (seenPhones.has(phoneObj.local)) {
+        seenPhones.add(phoneObj.local);
+        if (allowlist && !allowlist.includes(phoneObj.local)) {
           status = 'invalid';
-          reason = 'Duplicate phone in file';
-        } else {
-          seenPhones.add(phoneObj.local);
-          const allowlist = process.env.CALL_TEST_ALLOWLIST;
-          if (allowlist) {
-            const allowedNumbers = allowlist.split(',').map(n => n.trim());
-            if (!allowedNumbers.includes(phoneObj.local)) {
-              status = 'invalid';
-              reason = 'Not in CALL_TEST_ALLOWLIST';
-            }
-          }
+          reason = 'Not in CALL_TEST_ALLOWLIST';
         }
       }
 
-      let targetLeadId = c.lead_id || null;
-      const phoneE164 = phoneObj ? phoneObj.e164 : (c.phone || null);
-      const phone10 = phoneObj ? phoneObj.local : null;
+      return {
+        raw: c,
+        phoneObj,
+        phoneE164: phoneObj ? phoneObj.e164 : (c.phone || null),
+        phone10: phoneObj ? phoneObj.local : null,
+        status,
+        reason,
+        targetLeadId: c.lead_id || null,
+      };
+    });
 
-      // Check do_not_call flag before processing further
-      if (status === 'pending' && (phoneE164 || phone10)) {
-        try {
-          const dncCheck = await db.query(
-            "SELECT id FROM leads WHERE do_not_call = TRUE AND (phone = $1 OR whatsapp = $1 OR phone = $2 OR whatsapp = $2) LIMIT 1",
-            [phoneE164, phone10]
-          );
-          if (dncCheck.rows.length > 0) {
-            status = 'do_not_call';
-            reason = 'Lead has do_not_call=true';
-            targetLeadId = dncCheck.rows[0].id;
-          }
-        } catch (_dncErr) { /* best-effort */ }
-      }
+    // 2. Batch lookup existing leads (for DNC check + lead linking) in a single query
+    const allPhoneVariants = [];
+    for (const item of prepared) {
+      if (item.phoneE164) allPhoneVariants.push(item.phoneE164);
+      if (item.phone10) allPhoneVariants.push(item.phone10);
+    }
 
+    const leadByPhone = new Map();
+    if (allPhoneVariants.length > 0) {
       try {
-        if (!targetLeadId && (phoneE164 || phone10)) {
-          const existingLead = await db.query(
-            "SELECT id FROM leads WHERE (phone = $1 OR whatsapp = $1 OR phone = $2 OR whatsapp = $2) AND (pipeline_stage NOT IN ('Active Patient', 'Patient') OR pipeline_stage IS NULL) LIMIT 1",
-            [phoneE164, phone10]
-          );
-          if (existingLead.rows.length > 0) {
-            targetLeadId = existingLead.rows[0].id;
-            await db.query(
-              "UPDATE leads SET campaign_name = $1, campaign_id = $2, company = COALESCE(NULLIF(company, ''), $3), email = COALESCE(NULLIF(email, ''), $4), source = COALESCE(source, 'Bulk Calling') WHERE id = $5",
-              [name, campaignId, c.company || '', c.email || null, targetLeadId]
-            );
+        const existingRes = await db.query(
+          `SELECT id, phone, whatsapp, do_not_call, pipeline_stage
+             FROM leads
+            WHERE phone = ANY($1) OR whatsapp = ANY($1)
+            ORDER BY id DESC`,
+          [allPhoneVariants]
+        );
+        for (const row of existingRes.rows) {
+          for (const p of [row.phone, row.whatsapp]) {
+            if (!p) continue;
+            const d10 = String(p).replace(/\D/g, '').slice(-10);
+            if (!leadByPhone.has(p)) leadByPhone.set(p, row);
+            if (d10 && !leadByPhone.has(d10)) leadByPhone.set(d10, row);
           }
         }
+      } catch (lookupErr) {
+        console.warn('[BulkCalling] batch lead lookup warning:', lookupErr.message);
+      }
+    }
 
-        if (!targetLeadId) {
-          const rawName = (c.name || '').trim();
-          const spaceIdx = rawName.indexOf(' ');
-          const firstName = spaceIdx > 0 ? rawName.slice(0, spaceIdx) : (rawName && rawName !== '.' ? rawName : 'Lead');
-          const lastName = spaceIdx > 0 ? rawName.slice(spaceIdx + 1) : '';
+    const existingLeadIdsToUpdate = [];
+    const newLeadsToInsert = [];
 
-          const newLead = await db.query(
-            `INSERT INTO leads (
-              first_name, last_name, phone, whatsapp, email, company,
-              source, campaign_name, campaign_id,
-              status, pipeline_stage, user_id, created_at, updated_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, 'Bulk Calling', $7, $8, 'new', 'Lead', $9, NOW(), NOW())
-            RETURNING id`,
-            [firstName, lastName, phoneE164, phoneE164, c.email || null, c.company || '', name, campaignId, creatorUserId]
-          );
-          targetLeadId = newLead.rows[0].id;
-        } else if (c.lead_id) {
-          await db.query(
-            'UPDATE leads SET campaign_name = $1, campaign_id = $2 WHERE id = $3',
-            [name, campaignId, c.lead_id]
-          );
-        }
-      } catch (leadSyncErr) {
-        console.error('[BulkCalling] Error syncing contact to leads table:', leadSyncErr.message);
+    for (const item of prepared) {
+      const matched = (item.phoneE164 && leadByPhone.get(item.phoneE164)) || (item.phone10 && leadByPhone.get(item.phone10)) || null;
+      if (item.status === 'pending' && matched?.do_not_call) {
+        item.status = 'do_not_call';
+        item.reason = 'Lead has do_not_call=true';
+        item.targetLeadId = matched.id;
+        continue;
       }
 
+      if (!item.targetLeadId && matched && !['Active Patient', 'Patient'].includes(matched.pipeline_stage)) {
+        item.targetLeadId = matched.id;
+        existingLeadIdsToUpdate.push(matched.id);
+      } else if (item.targetLeadId) {
+        existingLeadIdsToUpdate.push(item.targetLeadId);
+      } else if (item.phoneE164) {
+        const rawName = (item.raw.name || '').trim();
+        const spaceIdx = rawName.indexOf(' ');
+        const firstName = spaceIdx > 0 ? rawName.slice(0, spaceIdx) : (rawName && rawName !== '.' ? rawName : 'Lead');
+        const lastName = spaceIdx > 0 ? rawName.slice(spaceIdx + 1) : '';
+        newLeadsToInsert.push({ item, firstName, lastName });
+      }
+    }
+
+    // 3. Batch update existing leads
+    if (existingLeadIdsToUpdate.length > 0) {
+      try {
+        await db.query(
+          `UPDATE leads
+              SET campaign_name = $1,
+                  campaign_id = $2,
+                  source = COALESCE(source, 'Bulk Calling'),
+                  updated_at = NOW()
+            WHERE id = ANY($3)`,
+          [name, campaignId, existingLeadIdsToUpdate]
+        );
+      } catch (updErr) {
+        console.warn('[BulkCalling] batch lead update warning:', updErr.message);
+      }
+    }
+
+    // 4. Batch insert new leads (chunks of 100)
+    for (let i = 0; i < newLeadsToInsert.length; i += 100) {
+      const chunk = newLeadsToInsert.slice(i, i + 100);
+      const vals = [];
+      const placeholders = [];
+      chunk.forEach((entry, idx) => {
+        const base = idx * 9;
+        placeholders.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, 'Bulk Calling', $${base + 7}, $${base + 8}, 'new', 'Lead', $${base + 9}, NOW(), NOW())`);
+        vals.push(
+          entry.firstName,
+          entry.lastName,
+          entry.item.phoneE164,
+          entry.item.phoneE164,
+          entry.item.raw.email || null,
+          entry.item.raw.company || '',
+          name,
+          campaignId,
+          creatorUserId
+        );
+      });
+      try {
+        const insLeads = await db.query(
+          `INSERT INTO leads (
+             first_name, last_name, phone, whatsapp, email, company,
+             source, campaign_name, campaign_id,
+             status, pipeline_stage, user_id, created_at, updated_at
+           ) VALUES ${placeholders.join(', ')}
+           RETURNING id`,
+          vals
+        );
+        insLeads.rows.forEach((r, idx) => {
+          if (chunk[idx]) chunk[idx].item.targetLeadId = r.id;
+        });
+      } catch (insErr) {
+        console.error('[BulkCalling] batch lead insert warning:', insErr.message);
+      }
+    }
+
+    // 5. Batch insert all bulk_contacts (chunks of 100)
+    for (let i = 0; i < prepared.length; i += 100) {
+      const chunk = prepared.slice(i, i + 100);
+      const vals = [];
+      const placeholders = [];
+      chunk.forEach((item, idx) => {
+        const base = idx * 10;
+        placeholders.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10})`);
+        vals.push(
+          campaignId,
+          item.raw.name || '',
+          item.raw.company || '',
+          item.phoneObj ? item.phoneObj.e164 : null,
+          item.phoneObj ? item.phoneObj.local : null,
+          item.raw.email || '',
+          item.raw.extra_json || {},
+          item.targetLeadId,
+          item.status,
+          item.reason
+        );
+      });
       await db.query(
-        'INSERT INTO bulk_contacts (campaign_id, name, company, phone_e164, phone10, email, extra_json, lead_id, status, last_summary) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
-        [campaignId, c.name || '', c.company || '', phoneObj ? phoneObj.e164 : null, phoneObj ? phoneObj.local : null, c.email || '', c.extra_json || {}, targetLeadId, status, reason]
+        `INSERT INTO bulk_contacts (campaign_id, name, company, phone_e164, phone10, email, extra_json, lead_id, status, last_summary)
+         VALUES ${placeholders.join(', ')}`,
+        vals
       );
     }
 
