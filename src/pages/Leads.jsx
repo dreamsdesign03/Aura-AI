@@ -250,15 +250,6 @@ export default function Leads() {
     }, [showFetch]);
     const resolvedAssignedToId = filterAssignedTo === "me" ? (currentUser?.id ? String(currentUser.id) : undefined) : (filterAssignedTo || undefined);
     const params = {
-        search: debouncedSearch || undefined,
-        status: status !== "all" ? status : undefined,
-        assignedToId: resolvedAssignedToId,
-        page: 1,
-        limit: 5000,
-    };
-    const navParams = {
-        search: debouncedSearch || undefined,
-        status: status !== "all" ? status : undefined,
         assignedToId: resolvedAssignedToId,
         page: 1,
         limit: 5000,
@@ -266,19 +257,12 @@ export default function Leads() {
     const { data, isLoading, isFetching } = useListLeads(params, {
         query: {
             queryKey: getListLeadsQueryKey(params),
-            refetchInterval: 10_000,
+            refetchInterval: 30_000,
             refetchOnWindowFocus: true,
-            staleTime: 2_000,
+            staleTime: 15_000,
         },
     });
-    const { data: navData } = useListLeads(navParams, {
-        query: {
-            queryKey: getListLeadsQueryKey(navParams),
-            refetchInterval: 15_000,
-            refetchOnWindowFocus: true,
-            staleTime: 2_000,
-        },
-    });
+    const navData = data;
     const { data: seqData } = useListSequences();
     const { data: icpsData } = useListIcps();
     const { data: teamMembers } = useListTeamMembers();
@@ -560,16 +544,19 @@ export default function Leads() {
     }, [filterAssignedTo]);
     // Skip the first mount so URL-restored page/status aren't clobbered
     const isFirstFilterRender = useRef(true);
-    // Reset to page 1 when server-side filters actually change (not on mount)
+    // Reset to page 1 when instant client-side filters change (never clear allLeads)
     useEffect(() => {
         if (isFirstFilterRender.current) {
             isFirstFilterRender.current = false;
             return;
         }
+        setPage(1);
+    }, [search, status, filterIndustry, filterCountry, filterSource, filterIcp]);
+    useEffect(() => {
+        if (isFirstFilterRender.current) return;
         setAllLeads([]);
         setPage(1);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [debouncedSearch, status, resolvedAssignedToId]);
+    }, [resolvedAssignedToId]);
     // Sync page + status into the URL so navigating to a lead and pressing Back
     // returns the user to the same page/filter without a full reset
     useEffect(() => {
@@ -614,7 +601,20 @@ export default function Leads() {
         }, { threshold: 0.1 });
         sentinelObserver.current.observe(node);
     }, [hasMore, isFetching]);
+    const searchLower = search.trim().toLowerCase();
     const filteredLeads = [...allLeads.filter((l) => {
+            if (status && status !== "all" && String(l.status || "").toLowerCase() !== status.toLowerCase())
+                return false;
+            if (searchLower) {
+                const haystack = [
+                    l.firstName, l.lastName, l.first_name, l.last_name,
+                    l.nameEnglish, l.name_english, l.nameOriginal, l.name_original,
+                    l.company, l.email, l.phone, l.whatsapp,
+                    l.campaign_name, l.leadOwner, l.lead_owner,
+                ].filter(Boolean).join(" ").toLowerCase();
+                if (!haystack.includes(searchLower))
+                    return false;
+            }
             if (filterIndustry && !(l.industry ?? "").toLowerCase().includes(filterIndustry.toLowerCase()))
                 return false;
             if (filterCountry && !(l.country ?? "").toLowerCase().includes(filterCountry.toLowerCase()))

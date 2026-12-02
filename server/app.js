@@ -1803,35 +1803,28 @@ app.get('/api/leads', async (req, res) => {
 
     const leadsRes = await db.query(
       `SELECT leads.*,
-              EXISTS (
-                SELECT 1 FROM outreach_emails oe
-                WHERE oe.lead_id = leads.id AND oe.status = 'sent' AND oe.user_id = leads.user_id
-              ) AS email_sent,
-              EXISTS (
-                SELECT 1 FROM whatsapp_conversations wc
-                WHERE (wc.lead_id = leads.id 
-                   OR (wc.phone IS NOT NULL AND leads.phone IS NOT NULL AND REPLACE(REPLACE(REPLACE(wc.phone, '+', ''), '-', ''), ' ', '') = REPLACE(REPLACE(REPLACE(leads.phone, '+', ''), '-', ''), ' ', ''))
-                   OR (wc.wa_phone_number IS NOT NULL AND leads.phone IS NOT NULL AND REPLACE(REPLACE(REPLACE(wc.wa_phone_number, '+', ''), '-', ''), ' ', '') = REPLACE(REPLACE(REPLACE(leads.phone, '+', ''), '-', ''), ' ', '')))
-              ) AS whatsapp_sent,
-              (
-                SELECT wc.state FROM whatsapp_conversations wc
-                WHERE (wc.lead_id = leads.id 
-                   OR (wc.phone IS NOT NULL AND leads.phone IS NOT NULL AND REPLACE(REPLACE(REPLACE(wc.phone, '+', ''), '-', ''), ' ', '') = REPLACE(REPLACE(REPLACE(leads.phone, '+', ''), '-', ''), ' ', ''))
-                   OR (wc.wa_phone_number IS NOT NULL AND leads.phone IS NOT NULL AND REPLACE(REPLACE(REPLACE(wc.wa_phone_number, '+', ''), '-', ''), ' ', '') = REPLACE(REPLACE(REPLACE(leads.phone, '+', ''), '-', ''), ' ', '')))
-                ORDER BY wc.updated_at DESC LIMIT 1
-              ) AS whatsapp_state,
-              (
-                SELECT wc.last_message_at FROM whatsapp_conversations wc
-                WHERE (wc.lead_id = leads.id 
-                   OR (wc.phone IS NOT NULL AND leads.phone IS NOT NULL AND REPLACE(REPLACE(REPLACE(wc.phone, '+', ''), '-', ''), ' ', '') = REPLACE(REPLACE(REPLACE(leads.phone, '+', ''), '-', ''), ' ', ''))
-                   OR (wc.wa_phone_number IS NOT NULL AND leads.phone IS NOT NULL AND REPLACE(REPLACE(REPLACE(wc.wa_phone_number, '+', ''), '-', ''), ' ', '') = REPLACE(REPLACE(REPLACE(leads.phone, '+', ''), '-', ''), ' ', '')))
-                ORDER BY wc.updated_at DESC LIMIT 1
-              ) AS last_whatsapp_at,
-              EXISTS (
-                SELECT 1 FROM ai_calls ac
-                WHERE ac.lead_id = leads.id
-              ) AS has_ai_call
-       FROM leads ${whereString} ORDER BY id DESC LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
+              (oe_agg.lead_id IS NOT NULL) AS email_sent,
+              (wc_latest.id IS NOT NULL) AS whatsapp_sent,
+              wc_latest.state AS whatsapp_state,
+              wc_latest.last_message_at AS last_whatsapp_at,
+              (ac_agg.lead_id IS NOT NULL) AS has_ai_call
+       FROM leads
+       LEFT JOIN (
+         SELECT DISTINCT lead_id FROM outreach_emails WHERE status = 'sent' AND lead_id IS NOT NULL
+       ) oe_agg ON oe_agg.lead_id = leads.id
+       LEFT JOIN (
+         SELECT DISTINCT lead_id FROM ai_calls WHERE lead_id IS NOT NULL
+       ) ac_agg ON ac_agg.lead_id = leads.id
+       LEFT JOIN LATERAL (
+         SELECT wc.id, wc.state, wc.last_message_at
+           FROM whatsapp_conversations wc
+          WHERE wc.lead_id = leads.id
+             OR (leads.phone IS NOT NULL AND wc.phone = leads.phone)
+             OR (leads.phone IS NOT NULL AND wc.wa_phone_number = leads.phone)
+          ORDER BY wc.updated_at DESC
+          LIMIT 1
+       ) wc_latest ON true
+       ${whereString} ORDER BY leads.id DESC LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
       queryParams
     );
 
