@@ -506,7 +506,7 @@ function buildSarvamCampaignBody({ name, description, settings, startIso, endIso
     ? Number(process.env.SARVAM_MISHA_APP_VERSION || 15)
     : Number(process.env.SARVAM_RIA_APP_VERSION || 34);
   return {
-    name: String(name || 'AuraAI campaign').slice(0, 100),
+    name: String(name || 'AuraAI campaign').trim().slice(0, 50),
     description: description ? String(description).slice(0, 150) : null,
     app_config: {
       app_id: bulkAppId,
