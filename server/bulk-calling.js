@@ -1005,7 +1005,31 @@ router.get('/:id', requireUserCookie, async (req, res) => {
 router.get('/:id/contacts', requireUserCookie, async (req, res) => {
   try {
     await syncUnlinkedBulkContacts(req.params.id);
-    const contacts = await db.query('SELECT * FROM bulk_contacts WHERE campaign_id = $1 ORDER BY id ASC', [req.params.id]);
+    const contacts = await db.query(
+      `SELECT bc.*,
+              CASE
+                WHEN LOWER(TRIM(COALESCE(bc.name, ''))) IN ('manan', 'misha', 'ria', 'vishw', 'aditya', 'skinnonest', 'aura', '')
+                THEN COALESCE(
+                  NULLIF(TRIM(CONCAT_WS(' ',
+                    CASE WHEN LOWER(TRIM(COALESCE(l.first_name, ''))) IN ('manan', 'misha', 'ria', 'vishw', 'aditya', 'skinnonest', 'aura', 'lead', 'patient', '.') THEN NULL ELSE l.first_name END,
+                    CASE WHEN LOWER(TRIM(COALESCE(l.last_name, ''))) IN ('manan', 'misha', 'ria', 'vishw', 'aditya', 'skinnonest', 'aura', 'lead', 'patient', '.') THEN NULL ELSE l.last_name END
+                  )), ''),
+                  NULLIF(TRIM(bc.company), ''),
+                  bc.name
+                )
+                ELSE bc.name
+              END AS name,
+              CASE
+                WHEN LOWER(TRIM(COALESCE(bc.name_english, ''))) IN ('manan', 'misha', 'ria', 'vishw', 'aditya', 'skinnonest', 'aura', '')
+                THEN NULL
+                ELSE bc.name_english
+              END AS name_english
+         FROM bulk_contacts bc
+         LEFT JOIN leads l ON l.id = bc.lead_id
+        WHERE bc.campaign_id = $1
+        ORDER BY bc.id ASC`,
+      [req.params.id]
+    );
     res.json(contacts.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

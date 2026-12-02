@@ -113,7 +113,7 @@ function normalizeName(raw) {
 
   // Check for placeholder values BEFORE normalization (to catch "N/A" etc.)
   const lowerRaw = str.toLowerCase();
-  const earlyPlaceholders = ['.', '-', '—', 'n/a', 'na', 'name not available', 'not available', 'unknown', 'lead', 'test patient', 'patient', 'contact'];
+  const earlyPlaceholders = ['.', '-', '—', 'n/a', 'na', 'name not available', 'not available', 'unknown', 'lead', 'test patient', 'patient', 'contact', 'manan', 'misha', 'ria', 'riya', 'vishw', 'aditya', 'skinnonest', 'aura'];
   if (earlyPlaceholders.includes(lowerRaw)) return null;
 
   // Remove common intro phrases from voice agents
@@ -152,6 +152,14 @@ function normalizeName(raw) {
     'contact',
     'n/a',
     'na',
+    'manan',
+    'misha',
+    'ria',
+    'riya',
+    'vishw',
+    'aditya',
+    'skinnonest',
+    'aura',
   ];
   const lower = str.toLowerCase();
   if (placeholders.includes(lower)) return null;
@@ -230,6 +238,14 @@ function shouldOverwrite(currentName, nameSource, nameLocked) {
     'contact',
     'n/a',
     'na',
+    'manan',
+    'misha',
+    'ria',
+    'riya',
+    'vishw',
+    'aditya',
+    'skinnonest',
+    'aura',
   ];
   if (placeholders.includes(str.toLowerCase())) return true;
 
