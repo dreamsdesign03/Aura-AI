@@ -808,36 +808,49 @@ export default function ClinicAppointments() {
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['clinic'] });
 
-  // Auto-sync online bookings quietly in the background every 35s
-  useEffect(() => {
-    const quietSync = async () => {
-      try {
-        await clinicApi.syncAppointments();
-        invalidate();
-      } catch (e) {
-        // quiet background failover
-      }
-    };
-    const t = setInterval(quietSync, 35 * 1000);
-    return () => clearInterval(t);
-  }, []);
+  const syncInFlightRef = useRef(false);
 
-  const handleSyncCalCom = async () => {
+  const runSync = async ({ showToast = false } = {}) => {
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
     setIsSyncing(true);
-    setSyncFeedback('');
+    if (showToast) setSyncFeedback('');
     try {
       const res = await clinicApi.syncAppointments();
       await qc.invalidateQueries({ queryKey: ['clinic'] });
       await appts.refetch();
-      setSyncFeedback(`Synced ${res.total || 0} live bookings from online booking!`);
-      setTimeout(() => setSyncFeedback(''), 4000);
+      if (showToast) {
+        setSyncFeedback(`Synced ${res.total || 0} live bookings from online booking!`);
+        setTimeout(() => setSyncFeedback(''), 4000);
+      }
     } catch (err) {
-      setSyncFeedback('Sync error: ' + err.message);
-      setTimeout(() => setSyncFeedback(''), 5000);
+      if (showToast) {
+        setSyncFeedback('Sync error: ' + err.message);
+        setTimeout(() => setSyncFeedback(''), 5000);
+      }
     } finally {
+      syncInFlightRef.current = false;
       setIsSyncing(false);
     }
   };
+
+  // Auto-sync immediately when opening Appointments, on tab focus, and every 30s
+  useEffect(() => {
+    runSync();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') runSync();
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const t = setInterval(() => runSync(), 30 * 1000);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      clearInterval(t);
+    };
+  }, []);
+
+  const handleSyncCalCom = () => runSync({ showToast: true });
 
   const create = useMutation({
     mutationFn: clinicApi.createAppointment,
