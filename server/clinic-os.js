@@ -2052,6 +2052,122 @@ router.post('/patients', requireUser, async (req, res) => {
   }
 });
 
+// n8n Website Inquiry Webhook — adds/updates contact in leads + logs inquiry note
+router.post('/n8n/inquiry', async (req, res) => {
+  try {
+    const apiKey = req.headers['x-api-key'];
+    if (!process.env.N8N_LOG_KEY || !apiKey || apiKey !== process.env.N8N_LOG_KEY) {
+      return res.status(401).json({ error: 'Unauthorized: invalid x-api-key' });
+    }
+
+    const {
+      first_name,
+      last_name,
+      full_name,
+      phone,
+      email,
+      preferred_branch,
+      purpose_of_visit,
+      time_slot,
+      skin_goals,
+      lead_source,
+    } = req.body || {};
+
+    const cleanVal = (v) => {
+      const s = String(v ?? '').trim();
+      return !s || s.toLowerCase() === 'none' ? '' : s;
+    };
+
+    const digits = String(phone || '').replace(/\D/g, '');
+    const last10 = digits.slice(-10);
+    if (!/^[6-9]\d{9}$/.test(last10)) {
+      return res.status(400).json({ error: 'Valid 10-digit Indian phone number is required' });
+    }
+    const formattedPhone = '+91' + last10;
+
+    let first = cleanVal(first_name);
+    let last = cleanVal(last_name);
+    const full = cleanVal(full_name);
+    if (!first && full) {
+      const parts = full.split(/\s+/);
+      first = parts[0] || 'Patient';
+      last = parts.slice(1).join(' ');
+    }
+    first = first || 'Patient';
+    last = last || '';
+
+    const branch = cleanVal(preferred_branch) || 'Alkapuri';
+    const source = cleanVal(lead_source) || 'Inquiry Form';
+    const rawEmail = cleanVal(email);
+    const patientEmail = rawEmail ? cleanEmail(rawEmail) : null;
+
+    // Resolve clinic owner user_id
+    const ownerRes = await db.query(
+      `SELECT id FROM users WHERE role = 'owner' ORDER BY id ASC LIMIT 1`
+    );
+    const ownerId = ownerRes.rows[0]?.id || 1;
+
+    // Check for existing lead by last 10 digits of phone
+    const existingRes = await db.query(
+      `SELECT * FROM leads
+        WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), 10) = $1
+        ORDER BY updated_at DESC NULLS LAST, id DESC
+        LIMIT 1`,
+      [last10]
+    );
+
+    let lead;
+    let created = false;
+    if (existingRes.rows.length > 0) {
+      lead = existingRes.rows[0];
+      const upd = await db.query(
+        `UPDATE leads
+            SET first_name = COALESCE(NULLIF(first_name, ''), $1),
+                last_name = COALESCE(NULLIF(last_name, ''), $2),
+                email = COALESCE(NULLIF(email, ''), $3),
+                company = COALESCE(NULLIF(company, ''), $4),
+                updated_at = NOW()
+          WHERE id = $5
+          RETURNING *`,
+        [first, last, patientEmail, branch, lead.id]
+      );
+      lead = upd.rows[0];
+    } else {
+      const ins = await db.query(
+        `INSERT INTO leads (
+          user_id, first_name, last_name, email, phone, company, country, designation, industry,
+          pipeline_stage, status, source, created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, 'India', 'Patient', 'Healthcare / Clinic',
+          'New Inquiry', 'Active', $7, NOW(), NOW()
+        )
+        RETURNING *`,
+        [ownerId, first, last, patientEmail, formattedPhone, branch, source]
+      );
+      lead = ins.rows[0];
+      created = true;
+    }
+
+    const noteParts = [];
+    if (cleanVal(purpose_of_visit)) noteParts.push(`Purpose: ${cleanVal(purpose_of_visit)}`);
+    if (cleanVal(preferred_branch)) noteParts.push(`Branch: ${cleanVal(preferred_branch)}`);
+    if (cleanVal(time_slot)) noteParts.push(`Preferred Slot: ${cleanVal(time_slot)}`);
+    if (cleanVal(skin_goals)) noteParts.push(`Goals / Message: ${cleanVal(skin_goals)}`);
+    if (noteParts.length > 0) {
+      await db.query(
+        `INSERT INTO clinic_notes (user_id, lead_id, kind, title, body, created_at)
+         VALUES ($1, $2, 'consult', 'Website Inquiry Form', $3, NOW())`,
+        [ownerId, lead.id, noteParts.join('\n')]
+      );
+    }
+
+    res.json({ success: true, created, lead });
+  } catch (err) {
+    console.error('[n8n/inquiry]', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get('/patients/:id', requireUser, async (req, res) => {
   try {
     const uid = req.user.id;
