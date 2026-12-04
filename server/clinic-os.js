@@ -1039,28 +1039,42 @@ router.post('/appointments/sync', requireUser, async (req, res) => {
   try {
     const userId = req.user.id;
     const apiKey = process.env.CAL_API_KEY || process.env.CALCOM_API_KEY || 'cal_live_92ae6d6107040c70be9b0930559ffa17';
-    const calRes = await fetch('https://api.cal.com/v2/bookings?take=100', {
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'cal-api-version': '2024-08-13'
-      }
-    });
-    if (!calRes.ok) {
-      const txt = await calRes.text();
-      return res.status(500).json({ error: `Cal.com sync failed (${calRes.status}): ${txt.slice(0, 100)}` });
+    const calHeaders = {
+      'Authorization': `Bearer ${apiKey}`,
+      'cal-api-version': '2024-08-13'
+    };
+
+    const [upcomingRes, recentRes] = await Promise.all([
+      fetch('https://api.cal.com/v2/bookings?status=upcoming&take=100', { headers: calHeaders }),
+      fetch('https://api.cal.com/v2/bookings?take=100&sortStart=desc', { headers: calHeaders })
+    ]);
+
+    if (!upcomingRes.ok && !recentRes.ok) {
+      const txt = await (upcomingRes.ok ? recentRes : upcomingRes).text();
+      return res.status(500).json({ error: `Cal.com sync failed (${upcomingRes.status}): ${txt.slice(0, 100)}` });
     }
-    const body = await calRes.json();
-    const bookings = body.data || [];
+
+    const upcomingBody = upcomingRes.ok ? await upcomingRes.json() : { data: [] };
+    const recentBody = recentRes.ok ? await recentRes.json() : { data: [] };
+
+    const bookingMap = new Map();
+    for (const b of [...(upcomingBody.data || []), ...(recentBody.data || [])]) {
+      const key = String(b.id || b.uid || '');
+      if (key && !bookingMap.has(key)) bookingMap.set(key, b);
+    }
+    const bookings = Array.from(bookingMap.values());
     let added = 0, updated = 0;
 
-    const activeUris = bookings.map(b => `cal_${b.id || b.uid}`);
-    if (activeUris.length > 0) {
+    // Only mark upcoming future bookings as deleted if they are no longer in Cal.com's upcoming list
+    const upcomingUris = (upcomingBody.data || []).map(b => `cal_${b.id || b.uid}`);
+    if (upcomingRes.ok && upcomingUris.length > 0) {
       await db.query(
         `UPDATE calendly_events
             SET is_deleted = TRUE
           WHERE source = 'cal.com'
+            AND start_time >= NOW()
             AND calendly_uri != ALL($1::text[])`,
-        [activeUris]
+        [upcomingUris]
       );
     }
 
