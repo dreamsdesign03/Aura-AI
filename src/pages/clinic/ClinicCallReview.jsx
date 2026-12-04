@@ -350,9 +350,14 @@ export default function ClinicCallReview({ id }) {
     return false;
   }, []);
 
+  const directionFilter = (activeFilter === 'inbound' || activeFilter === 'outbound') ? activeFilter : undefined;
+
   const listQuery = useQuery({
-    queryKey: ['clinic', 'call-reviews', selectedBranch],
-    queryFn: () => clinicApi.callReviews({ branch: selectedBranch || undefined }),
+    queryKey: ['clinic', 'call-reviews', selectedBranch, directionFilter],
+    queryFn: () => clinicApi.callReviews({
+      branch: selectedBranch || undefined,
+      direction: directionFilter,
+    }),
     enabled: !activeId,
     refetchInterval: 8_000,
     staleTime: 2_000,

@@ -5863,7 +5863,7 @@ router.get('/call-review', requireUser, async (req, res) => {
       )`;
     }
 
-    queryText += ` ORDER BY ac.started_at DESC NULLS LAST LIMIT 150`;
+    queryText += ` ORDER BY ac.started_at DESC NULLS LAST LIMIT 1000`;
 
     const r = await db.query(queryText, params);
 
