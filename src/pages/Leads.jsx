@@ -36,7 +36,7 @@ const CSV_COLUMN_LABELS = {
     linkedInUrl: "LinkedIn URL",
     notes: "Notes",
 };
-const STATUSES = ["all", "new", "new_enquiry", "enquiry_qualified", "discovery_call", "quote_sent", "follow_up", "project_won", "project_lost"];
+const STATUSES = ["all", "new", "enquiry_qualified", "discovery_call", "quote_sent", "follow_up", "project_won", "project_lost"];
 const STATUS_DISPLAY = {
     all: "All", new: "New Lead", new_enquiry: "New Enquiry", enquiry_qualified: "Enquiry Qualified",
     discovery_call: "Discovery Call", quote_sent: "Quote / Estimation Sent",
