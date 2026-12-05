@@ -61,7 +61,9 @@ export default function BulkCalling() {
 
   useEffect(() => {
     loadCampaigns();
-    const id = setInterval(loadCampaigns, 6000);
+    const id = setInterval(() => {
+      if (!document.hidden) loadCampaigns();
+    }, 30000);
     return () => clearInterval(id);
   }, []);
 
@@ -231,7 +233,9 @@ function BulkCallDetail({ id, onBack }) {
 
   useEffect(() => {
     loadDetail();
-    const i = setInterval(loadDetail, 3500);
+    const i = setInterval(() => {
+      if (!document.hidden) loadDetail();
+    }, 15000);
     return () => clearInterval(i);
   }, [id]);
 
@@ -251,7 +255,9 @@ function BulkCallDetail({ id, onBack }) {
     if (!campaign?.sarvam_campaign_id) return;
     syncFromSarvam();
     if (!campaign.enabled) return;
-    const i = setInterval(syncFromSarvam, 8000);
+    const i = setInterval(() => {
+      if (!document.hidden) syncFromSarvam();
+    }, 20000);
     return () => clearInterval(i);
   }, [campaign?.sarvam_campaign_id, campaign?.enabled]);
 

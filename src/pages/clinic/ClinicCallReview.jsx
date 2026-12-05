@@ -359,9 +359,9 @@ export default function ClinicCallReview({ id }) {
       direction: directionFilter,
     }),
     enabled: !activeId,
-    refetchInterval: 8_000,
-    staleTime: 2_000,
-    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
 
   const detailQuery = useQuery({

@@ -563,8 +563,8 @@ function ThreadDrawer({ thread, onClose }) {
   const { data: detail, isLoading, refetch } = useQuery({
     queryKey: ['clinic', 'inbox', 'thread', thread.type, thread.id, thread.leadId, thread.phone],
     queryFn: () => clinicApi.inboxThread(thread.type, thread.id, thread.leadId, thread.phone),
-    refetchInterval: 4_000,
-    staleTime: 2_000,
+    refetchInterval: 15_000,
+    staleTime: 10_000,
     refetchOnWindowFocus: true,
   });
 
@@ -1736,10 +1736,9 @@ export default function ClinicInbox() {
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['clinic', 'inbox', selectedBranch],
     queryFn: () => clinicApi.inbox(150, selectedBranch || undefined),
-    refetchInterval: 8_000,
-    staleTime: 2_000,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
     refetchOnWindowFocus: true,
-    refetchIntervalInBackground: true,
   });
 
   const [syncStatusBanner, setSyncStatusBanner] = useState(null);

@@ -258,9 +258,9 @@ export default function Leads() {
     const { data, isLoading, isFetching } = useListLeads(params, {
         query: {
             queryKey: getListLeadsQueryKey(params),
-            refetchInterval: 30_000,
-            refetchOnWindowFocus: true,
-            staleTime: 15_000,
+            refetchInterval: 120_000,
+            refetchOnWindowFocus: false,
+            staleTime: 60_000,
         },
     });
     const navData = data;

@@ -57,13 +57,13 @@ function loadChecked() {
 }
 export default function Dashboard() {
     const { data: summary, isLoading } = useGetDashboardSummary({
-        query: { refetchInterval: 5000 }
+        query: { refetchInterval: 60_000, staleTime: 30_000 }
     });
     const { data: activity = [] } = useGetDashboardActivity({
-        query: { refetchInterval: 5000 }
+        query: { refetchInterval: 60_000, staleTime: 30_000 }
     });
     const { data: funnel } = useGetPipelineFunnel({
-        query: { refetchInterval: 5000 }
+        query: { refetchInterval: 60_000, staleTime: 30_000 }
     });
     const { data: planData } = usePlan();
     const [checked, setChecked] = useState(loadChecked);

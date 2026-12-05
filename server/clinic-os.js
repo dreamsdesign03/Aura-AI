@@ -5932,7 +5932,11 @@ router.get('/call-review', requireUser, async (req, res) => {
     const isSuper = req.user.role === 'owner' || req.user.role === 'admin';
 
     let queryText = `
-      SELECT ac.*, 
+      SELECT ac.id, ac.lead_id, ac.conversation_id, ac.call_sid, ac.from_phone, ac.to_phone,
+             ac.lead_name, ac.lead_name_english, ac.company_name, ac.status, ac.booking_type,
+             ac.duration_secs, ac.transcript_summary, ac.recording_url, ac.sentiment, ac.outcome,
+             ac.started_at, ac.created_at, ac.updated_at, ac.transcription_status,
+             ac.transcription_error, ac.agent_name,
              COALESCE(
                NULLIF(NULLIF(NULLIF(ac.lead_name_english, '.'), '-'), ''),
                NULLIF(NULLIF(NULLIF(ac.lead_name, '.'), '-'), ''),

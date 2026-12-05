@@ -174,8 +174,8 @@ export function PatientDrawer({ id, onClose, onDeleteClick, onEditClick }) {
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['clinic', 'patient', id],
     queryFn: () => clinicApi.patient(id),
-    refetchInterval: 6_000,
-    staleTime: 2_000,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
     refetchOnWindowFocus: true,
   });
 
@@ -701,9 +701,9 @@ export default function ClinicPatients() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['clinic', 'patients', term, selectedBranch],
     queryFn: () => clinicApi.patients(term, selectedBranch || undefined),
-    refetchInterval: 10_000,
-    staleTime: 2_000,
-    refetchOnWindowFocus: true,
+    refetchInterval: 45_000,
+    staleTime: 20_000,
+    refetchOnWindowFocus: false,
   });
 
   const addPatientMutation = useMutation({

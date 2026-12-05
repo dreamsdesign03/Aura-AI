@@ -61,11 +61,12 @@ const NotFound = lazy(() => import("@/pages/not-found"));
 const queryClient = new QueryClient({
     defaultOptions: {
         queries: {
-            staleTime: 3 * 1000,
+            staleTime: 30 * 1000,
             gcTime: 15 * 60 * 1000,
             retry: 1,
-            refetchOnWindowFocus: true,
-            refetchInterval: 10 * 1000,
+            refetchOnWindowFocus: false,
+            refetchInterval: false,
+            refetchIntervalInBackground: false,
         },
     },
 });

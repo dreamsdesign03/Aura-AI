@@ -17,8 +17,8 @@ export default function ClinicOverview() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['clinic', 'overview', selectedBranch],
     queryFn: () => clinicApi.overview(undefined, selectedBranch || undefined),
-    refetchInterval: 8_000,
-    staleTime: 2_000,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
     refetchOnWindowFocus: true,
   });
 

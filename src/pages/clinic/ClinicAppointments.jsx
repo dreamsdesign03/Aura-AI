@@ -794,16 +794,16 @@ export default function ClinicAppointments() {
   const appts = useQuery({
     queryKey: ['clinic', 'appointments', from, to, selectedBranch],
     queryFn: () => clinicApi.appointments(from, to, false, selectedBranch || undefined),
-    refetchInterval: 8_000,
-    staleTime: 2_000,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
     refetchOnWindowFocus: true,
   });
   const patientsQ = useQuery({
     queryKey: ['clinic', 'patients', selectedBranch],
     queryFn: () => clinicApi.patients('', selectedBranch || undefined),
-    refetchInterval: 15_000,
-    staleTime: 2_000,
-    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['clinic'] });
@@ -834,17 +834,17 @@ export default function ClinicAppointments() {
     }
   };
 
-  // Auto-sync immediately when opening Appointments, on tab focus, and every 30s
+  // Auto-sync on mount and every 2 min while tab is visible
   useEffect(() => {
     runSync();
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') runSync();
     };
-    window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
-    const t = setInterval(() => runSync(), 30 * 1000);
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') runSync();
+    }, 120 * 1000);
     return () => {
-      window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       clearInterval(t);
     };
