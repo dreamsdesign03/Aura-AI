@@ -66,6 +66,7 @@ const MOBILE_AVATAR_COLORS = [
     "#DC2626", "#0891B2", "#DE377C", "#A4285E",
 ];
 export default function Leads() {
+    console.log("[Leads] Page module v2 loaded");
     const [, navigate] = useLocation();
     const qc = useQueryClient();
     const { toast } = useToast();
