@@ -1251,7 +1251,7 @@ export default function Leads() {
         );
     }
 
-    return (<div className="flex flex-col" style={{ height: "calc(100vh - 56px)" }}>
+    return (<div className="flex flex-col min-w-0 w-full overflow-x-hidden" style={{ height: "calc(100vh - 56px)" }}>
 
       {/* ── Top bar ─────────────────────────────────────────────── */}
       <div className="flex-shrink-0 border-b border-gray-200 bg-white">
@@ -1440,9 +1440,9 @@ export default function Leads() {
       {/* ── Filters row (desktop only) ─────────────────────────── */}
       <div className="flex-shrink-0 border-b border-[#CBD5E1] bg-white hidden md:block" style={{ display: viewTab === "leads" ? undefined : "none" }}>
         {/* Row 1: search + filter dropdowns */}
-        <div className="px-5 py-2.5 flex items-center gap-2 border-b border-gray-100 flex-nowrap overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+        <div className="px-5 py-2.5 flex items-center gap-2 border-b border-gray-100 flex-wrap">
           {/* Search */}
-          <div className="relative w-64 flex-shrink-0">
+          <div className="relative w-full sm:w-56 md:w-64 flex-shrink-0">
             {isFetching && search ? (<Loader2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A4285E] animate-spin"/>) : (<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#475569]"/>)}
             <input type="text" placeholder="Search name, company, email…" value={search} onChange={(e) => setSearch(e.target.value)} className="w-full h-[36px] pl-9 pr-8 text-[13px] font-semibold rounded-lg border border-[#CBD5E1] bg-white text-[#0F172A] placeholder:text-[#64748B] shadow-xs hover:border-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 focus:border-[#A4285E] transition-all"/>
             {search && (<button onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475569] hover:text-[#0F172A]">
@@ -1450,16 +1450,16 @@ export default function Leads() {
               </button>)}
           </div>
           {/* Filter dropdowns */}
-          <div className="flex items-center gap-2 flex-nowrap">
-            <select value={filterIndustry} onChange={(e) => setFilterIndustry(e.target.value)} className={cn("h-[36px] px-3 pr-7 text-[13px] font-semibold rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 appearance-none bg-no-repeat shadow-xs transition-all", filterIndustry ? "border-[#CB3273] bg-[#FDF2F8] text-[#A4285E]" : "border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#94A3B8]")} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E\")", backgroundPosition: "right 8px center", backgroundSize: "16px" }}>
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <select value={filterIndustry} onChange={(e) => setFilterIndustry(e.target.value)} className={cn("h-[36px] max-w-[180px] truncate px-3 pr-7 text-[13px] font-semibold rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 appearance-none bg-no-repeat shadow-xs transition-all", filterIndustry ? "border-[#CB3273] bg-[#FDF2F8] text-[#A4285E]" : "border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#94A3B8]")} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E\")", backgroundPosition: "right 8px center", backgroundSize: "16px" }}>
               <option value="">Industry ▾</option>
               {uniqueIndustries.map((ind) => <option key={ind} value={ind}>{ind}</option>)}
             </select>
-            <select value={filterCountry} onChange={(e) => setFilterCountry(e.target.value)} className={cn("h-[36px] px-3 pr-7 text-[13px] font-semibold rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 appearance-none bg-no-repeat shadow-xs transition-all", filterCountry ? "border-[#CB3273] bg-[#FDF2F8] text-[#A4285E]" : "border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#94A3B8]")} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E\")", backgroundPosition: "right 8px center", backgroundSize: "16px" }}>
+            <select value={filterCountry} onChange={(e) => setFilterCountry(e.target.value)} className={cn("h-[36px] max-w-[160px] truncate px-3 pr-7 text-[13px] font-semibold rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 appearance-none bg-no-repeat shadow-xs transition-all", filterCountry ? "border-[#CB3273] bg-[#FDF2F8] text-[#A4285E]" : "border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#94A3B8]")} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E\")", backgroundPosition: "right 8px center", backgroundSize: "16px" }}>
               <option value="">Location ▾</option>
               {uniqueCountries.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <select value={filterSource} onChange={(e) => setFilterSource(e.target.value)} className={cn("h-[36px] px-3 pr-7 text-[13px] font-semibold rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 appearance-none bg-no-repeat shadow-xs transition-all", filterSource ? "border-[#CB3273] bg-[#FDF2F8] text-[#A4285E]" : "border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#94A3B8]")} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E\")", backgroundPosition: "right 8px center", backgroundSize: "16px" }}>
+            <select value={filterSource} onChange={(e) => setFilterSource(e.target.value)} className={cn("h-[36px] max-w-[180px] truncate px-3 pr-7 text-[13px] font-semibold rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 appearance-none bg-no-repeat shadow-xs transition-all", filterSource ? "border-[#CB3273] bg-[#FDF2F8] text-[#A4285E]" : "border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#94A3B8]")} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E\")", backgroundPosition: "right 8px center", backgroundSize: "16px" }}>
               <option value="">Source ▾</option>
               <option value="Bulk Calling">Bulk Calling</option>
               {uniqueCampaigns.length > 0 && (
@@ -1473,7 +1473,7 @@ export default function Leads() {
               )}
               {uniqueSources.filter((s) => s.toLowerCase() !== "bulk calling").map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
-            {icpsData && icpsData.length > 0 && (<select value={filterIcp} onChange={(e) => setFilterIcp(e.target.value)} className={cn("h-[36px] px-3 pr-7 text-[13px] font-semibold rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 appearance-none bg-no-repeat shadow-xs transition-all", filterIcp ? "border-[#CB3273] bg-[#FDF2F8] text-[#A4285E]" : "border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#94A3B8]")} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E\")", backgroundPosition: "right 8px center", backgroundSize: "16px" }}>
+            {icpsData && icpsData.length > 0 && (<select value={filterIcp} onChange={(e) => setFilterIcp(e.target.value)} className={cn("h-[36px] max-w-[160px] truncate px-3 pr-7 text-[13px] font-semibold rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A4285E]/20 appearance-none bg-no-repeat shadow-xs transition-all", filterIcp ? "border-[#CB3273] bg-[#FDF2F8] text-[#A4285E]" : "border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#94A3B8]")} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E\")", backgroundPosition: "right 8px center", backgroundSize: "16px" }}>
                 <option value="">ICP ▾</option>
                 {icpsData.map((icp) => <option key={icp.id} value={String(icp.id)}>{icp.name}</option>)}
               </select>)}
